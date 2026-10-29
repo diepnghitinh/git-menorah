@@ -1,0 +1,90 @@
+/* Trang remote cho điện thoại (remote.html). Dùng token màu và các khối Chat của app.css — file này chỉ lo bố cục di động. */
+[hidden] { display: none !important; }
+html, body { overscroll-behavior: none; }
+body { -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+
+/* Cao đúng vùng nhìn thấy: remote.js đặt --vvh / --vvt theo visualViewport để bàn phím ảo của iOS không che ô soạn. */
+#rm-root { position: fixed; left: 0; right: 0; top: var(--vvt, 0px); height: var(--vvh, 100dvh); display: flex; flex-direction: column; background: var(--bg); }
+.rm-screen { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.rm-banner { flex: none; display: flex; align-items: center; justify-content: center; gap: 8px; padding: calc(env(safe-area-inset-top) + 6px) 12px 6px;
+  font-size: 12.5px; background: var(--warn-soft); color: var(--warn); }
+
+.rm-bar { flex: none; display: flex; align-items: center; gap: 10px; min-height: 52px; background: var(--panel); border-bottom: 1px solid var(--border);
+  padding: calc(env(safe-area-inset-top) + 6px) calc(env(safe-area-inset-right) + 14px) 6px calc(env(safe-area-inset-left) + 14px); }
+.rm-banner:not([hidden]) + .rm-screen .rm-bar { padding-top: 6px; }
+.rm-title { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
+.rm-title b { font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rm-title > span { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rm-pill { flex: none; font-size: 12px; font-weight: 600; color: var(--ok); background: var(--ok-soft); padding: 3px 10px; border-radius: 999px; }
+.rm-st { flex: none; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+
+/* Danh sách agent */
+.rm-list { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch;
+  padding: 6px calc(env(safe-area-inset-right) + 12px) calc(env(safe-area-inset-bottom) + 16px) calc(env(safe-area-inset-left) + 12px); }
+.rm-group h2 { margin: 14px 4px 6px; font-size: 11.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--faint); }
+.rm-group h2 span { font-weight: 500; letter-spacing: 0; text-transform: none; }
+.rm-row { width: 100%; height: auto; min-height: 64px; margin-bottom: 8px; padding: 12px; display: flex; align-items: flex-start; gap: 12px;
+  text-align: left; white-space: normal; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); }
+.rm-row:active { background: var(--hover); }
+.rm-row .agent-mark { width: 26px; height: 26px; border-radius: 7px; font-size: 13px; margin-top: 1px; }
+.rm-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.rm-name { font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rm-sub { font: 12px var(--mono); color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rm-last { font-size: 13px; color: var(--muted); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-word; }
+.rm-empty { margin: 56px 28px; text-align: center; color: var(--faint); font-size: 14px; }
+
+/* Một agent */
+.rm-agent { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.rm-back { flex: none; width: 40px; height: 40px; padding: 0; justify-content: center; margin-left: -10px; }
+.rm-back .i { width: 22px; height: 22px; transform: rotate(90deg); }
+.rm-bar .agent-mark { width: 24px; height: 24px; font-size: 12px; }
+.rm-tabs { flex: none; display: grid; grid-template-columns: 1fr 1fr; gap: 2px; margin: 8px 12px; padding: 2px; border-radius: 10px; background: var(--chip); }
+.rm-tab { height: 34px; justify-content: center; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font-size: 14px; font-weight: 600; }
+.rm-tab.on { background: var(--panel); color: var(--text); box-shadow: 0 1px 2px rgba(var(--shadow-c), .14); }
+.rm-body { flex: 1; min-height: 0; position: relative; }
+.rm-pane { position: absolute; inset: 0; display: flex; flex-direction: column; }
+
+/* Chat (khối .chat của app.css) cho ngón tay: chữ 16px ở ô soạn để iOS không tự phóng to, nút lớn hơn, nút ẩn-khi-rê luôn hiện. */
+.rm-body .chat-log { padding-left: 12px; padding-right: 12px; }
+.rm-body .msg { font-size: 15px; }
+.rm-body .chat-foot { padding: 6px 10px calc(env(safe-area-inset-bottom) + 8px); }
+.rm-body .composer textarea { font-size: 16px; min-height: 24px; }
+.rm-body .composer-bar { flex-wrap: wrap; gap: 6px; }
+.rm-body .composer-bar .state { flex: 1; min-width: 0; }   /* hàng dưới: trạng thái bên trái, nút gửi sát mép phải */
+.rm-body .chat-key { height: 32px; padding: 0 12px; border-radius: 16px; font-size: 12px; }
+.rm-body .chat-send { width: 40px; height: 40px; }
+.rm-body .chat-send .i { width: 18px; height: 18px; }
+.rm-body .chat-jump { width: 36px; height: 36px; }
+.rm-body .chat-act { height: 32px; min-width: 32px; }
+.rm-body .msg-actions { height: 32px; }
+.rm-body .step-head { min-height: 36px; }
+@media (hover: none) {
+  .rm-body .msg-actions, .rm-body .step-head .chat-act, .rm-body .chat-file .cf-icon { opacity: 1; }
+  /* Tin người dùng: chạm để mở hết, lúc đó hàng nút nằm dưới chữ thay vì đè lên góc (không có rê chuột để tránh nó). */
+  .rm-body .msg.user .user-acts { opacity: 0; pointer-events: none; }
+  .rm-body .msg.user.full .user-acts { position: static; opacity: 1; pointer-events: auto; justify-content: flex-end; margin-top: 6px; padding: 0; background: transparent; }
+}
+
+/* Terminal: nền tối như terminal của app ở cả chế độ sáng. */
+.rm-termpane { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--term); }
+.rm-term { flex: 1; min-height: 0; overflow: auto; -webkit-overflow-scrolling: touch; padding: 4px 0 4px 6px; background: var(--term); }
+.rm-term-note { flex: none; padding: 6px 12px; text-align: center; font-size: 12.5px; color: #e0a83a; background: #1b2330; }
+.rm-keys { flex: none; display: flex; gap: 6px; padding: 6px 8px; overflow-x: auto; background: #161b22; border-top: 1px solid #2a313b; scrollbar-width: none; }
+.rm-keys::-webkit-scrollbar { display: none; }
+.rm-key { flex: none; min-width: 42px; height: 38px; padding: 0 12px; justify-content: center; font: 600 13px var(--mono);
+  color: #d7dde6; background: #222932; border: 1px solid #3a424e; border-radius: 8px; }
+.rm-key:active { background: #33415a; }
+.rm-cmd { flex: none; display: flex; gap: 8px; padding: 6px 8px calc(env(safe-area-inset-bottom) + 8px); background: #161b22; }
+.rm-cmd input { flex: 1; min-width: 0; height: 40px; font-size: 16px; color: #e3e8ef; background: #0f1318; border-color: #3a424e; }
+.rm-cmd button { height: 40px; padding: 0 18px; font-size: 14px; }
+
+/* Chưa có liên kết / liên kết hết hiệu lực */
+.rm-pair { margin: auto; max-width: 420px; padding: 32px 28px; text-align: center; }
+.rm-pair-icon { width: 64px; height: 64px; margin: 0 auto 16px; border-radius: 18px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); }
+.rm-pair-icon .i { width: 30px; height: 30px; }
+.rm-pair h1 { margin: 0 0 8px; font-size: 22px; }
+.rm-pair p { margin: 0 0 20px; color: var(--muted); }
+.rm-pair ol { margin: 0; padding: 0; list-style: none; counter-reset: step; display: inline-flex; flex-direction: column; gap: 10px; text-align: left; }
+.rm-pair li { counter-increment: step; display: flex; align-items: center; gap: 10px; }
+.rm-pair li::before { content: counter(step); flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--chip); color: var(--muted); font-size: 12px; font-weight: 700; }

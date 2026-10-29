@@ -24,6 +24,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { createAgentd } = require('./agentd.cjs');
 const { createHub } = require('./ai-hub.cjs');
+const { createRemote } = require('./remote.cjs');
 
 const APP_ORIGIN = 'menorah://app';
 const HOME = os.homedir();
@@ -33,6 +34,8 @@ const sessions = new Map();          // nodeId → { viewers: Set<webContents.id
 const canvases = new Map();          // canvasId → doc canvas (bản mới nhất renderer gửi)
 const owners = new Map();            // projectId → webContents.id đang mở
 let agentd = null;                   // tiến trình menorah-agentd (agentd.cjs)
+let remote = null;                   // máy chủ Remote access (remote.cjs) — tạo ở setup, mặc định tắt
+const remoteTaps = new Set();        // hàm nhận sự kiện PTY cho trình duyệt từ xa đang xem terminal
 
 // ─── Tiện ích ──────────────────────────────────────────────────────────────
 const uid = (p) => `${p}-${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`;
@@ -118,13 +121,22 @@ function broadcast(s, channel, payload) {
   }
 }
 
+// Trình duyệt từ xa không phải webContents nên không đi qua `viewers`: nhận cùng sự kiện qua đây.
+function tapRemote(ev) {
+  for (const fn of remoteTaps) { try { fn(ev); } catch {} }
+}
+
 function onAgentdEvent(m) {
   const s = sessions.get(m.nodeId);
-  if (m.ev === 'data') { if (s) broadcast(s, 'ws:pty-data', { nodeId: m.nodeId, data: m.data }); }
-  else if (m.ev === 'exit') {
+  if (m.ev === 'data') {
+    if (s) broadcast(s, 'ws:pty-data', { nodeId: m.nodeId, data: m.data });
+    if (remoteTaps.size) tapRemote({ t: 'data', nodeId: m.nodeId, data: m.data, end: m.end });
+  } else if (m.ev === 'exit') {
     if (s) { sessions.delete(m.nodeId); broadcast(s, 'ws:pty-exit', { nodeId: m.nodeId, code: m.code }); }
+    if (remoteTaps.size) tapRemote({ t: 'exit', nodeId: m.nodeId, code: m.code });
   } else if (m.ev === 'session') {
     if (s) { s.sessionId = m.sessionId; broadcast(s, 'ws:pty-session', { nodeId: m.nodeId, sessionId: m.sessionId }); }
+    if (remoteTaps.size) tapRemote({ t: 'session', nodeId: m.nodeId, sessionId: m.sessionId });
   } else if (m.ev === 'alert') {
     for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('ws:limit-alert', m.msg);
   }
@@ -132,7 +144,7 @@ function onAgentdEvent(m) {
 
 // agentd chết thì mọi phiên chết theo: báo thoát cho cửa sổ đang xem, khỏi treo "Đang chạy".
 function onAgentdCrash() {
-  for (const [nodeId, s] of sessions) broadcast(s, 'ws:pty-exit', { nodeId, code: -1 });
+  for (const [nodeId, s] of sessions) { broadcast(s, 'ws:pty-exit', { nodeId, code: -1 }); tapRemote({ t: 'exit', nodeId, code: -1 }); }
   sessions.clear();
 }
 
@@ -154,6 +166,7 @@ async function startSession(opts, sender) {
   let s = sessions.get(opts.nodeId);
   if (!s) { s = { viewers: new Set(), sessionId: r.sessionId }; sessions.set(opts.nodeId, s); }
   s.viewers.add(sender.id);
+  if (opts.cols > 0 && opts.rows > 0) tapRemote({ t: 'resize', nodeId: opts.nodeId, cols: opts.cols | 0, rows: opts.rows | 0 });
   return { buffer: r.buffer, sessionId: r.sessionId, attached: r.attached };
 }
 
@@ -499,7 +512,11 @@ async function setup({ app, gitOrigin, api, settings }) {
   handle('ws:pty-start', (e, opts) => startSession(opts || {}, e.sender));
   handle('ws:pty-state', (e, ids) => statusOf(Array.isArray(ids) ? ids : []));
   on('ws:pty-write', (e, nodeId, data) => { if (sessions.has(nodeId) && typeof data === 'string') agentd.send('pty-write', { nodeId, data }); });
-  on('ws:pty-resize', (e, nodeId, cols, rows) => { if (sessions.has(nodeId) && cols > 0 && rows > 0) agentd.send('pty-resize', { nodeId, cols: cols | 0, rows: rows | 0 }); });
+  on('ws:pty-resize', (e, nodeId, cols, rows) => {
+    if (!sessions.has(nodeId) || !(cols > 0 && rows > 0)) return;
+    agentd.send('pty-resize', { nodeId, cols: cols | 0, rows: rows | 0 });
+    if (remoteTaps.size) tapRemote({ t: 'resize', nodeId, cols: cols | 0, rows: rows | 0 });
+  });
   handle('ws:pty-kill', (e, nodeId) => { killNodes([nodeId]); return true; });
   on('ws:pty-detach', (e, nodeId) => { sessions.get(nodeId)?.viewers.delete(e.sender.id); });
 
@@ -646,9 +663,29 @@ async function setup({ app, gitOrigin, api, settings }) {
     return r;
   });
 
+  // Remote access (Settings → Remote access): trình duyệt trong mạng LAN xem và gõ vào các agent
+  // đang chạy sau khi quét mã QR. Mặc định tắt; chỉ cửa sổ app bật / tắt được (handle() kiểm frame).
+  remote = createRemote({
+    agents: agentList,
+    chat: (q) => agentd.call('chat-read', { nodeId: q.nodeId, agent: q.agent || '', sessionId: q.sessionId || '', offset: +q.offset || 0 }),
+    peek: (nodeId) => agentd.call('pty-peek', { nodeId }),
+    write: (nodeId, data) => { if (!sessions.has(nodeId)) return false; agentd.send('pty-write', { nodeId, data }); return true; },
+    taps: remoteTaps,
+    store: { load: () => settings?.load().remote, save: (r) => settings?.save({ remote: r }) },
+    version: app.getVersion(),
+    log: (m) => console.warn(m),
+  });
+  handle('ws:remote-state', () => remote.state());
+  handle('ws:remote-set', async (e, x) => {
+    if (typeof x?.address === 'string') remote.setAddress(x.address);
+    if (x?.on === true) await remote.start(); else if (x?.on === false) remote.stop();
+    return remote.state();
+  });
+  handle('ws:remote-rotate', () => { remote.rotate(); return remote.state(); });
+
   // Đóng stdin: agentd cho cây con đang bị hãm chạy lại, tắt mọi phiên rồi thoát. will-quit chứ
   // không phải before-quit: người dùng bấm Cancel ở hộp hỏi thoát thì phiên vẫn sống.
-  app.on('will-quit', () => { agentd.stop(); hub.stop(); });
+  app.on('will-quit', () => { remote.stop(); agentd.stop(); hub.stop(); });
 }
 
 module.exports = {

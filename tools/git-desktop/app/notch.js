@@ -2,13 +2,14 @@
 //   hidden — không có phiên Claude Code / Codex nào đang mở
 //   pill   — viên đen ôm tai thỏ: agent nổi bật nhất bên trái, số phiên bên phải
 //   peek   — một agent vừa chạy xong lượt (đã chạy ≥ 6 giây) khi bạn đang ở app khác: ló ra 6 giây
-//   open   — rê chuột vào: danh sách đủ, mỗi dòng có nút Mở nhảy tới node trên canvas
+//   open   — rê chuột vào, ở lại 0.5 giây: danh sách đủ, mỗi dòng có nút Mở nhảy tới node trên canvas
 'use strict';
 
-const N = { geo: null, items: [], hover: false, leaveT: null, peekId: null, peekUntil: 0, track: new Map(), focused: false, sent: '' };
+const N = { geo: null, items: [], hover: false, enterT: null, leaveT: null, peekId: null, peekUntil: 0, track: new Map(), focused: false, sent: '' };
 const MARK = { claude: 'C', codex: 'X' };
 const RUN_MIN_MS = 6000;   // lượt ngắn hơn (gõ phím, TUI vẽ lại) không tính là "xong việc"
 const PEEK_MS = 6000;
+const OPEN_DELAY_MS = 500; // chuột ở lại trên tai thỏ chừng này mới mở: lướt qua lên thanh menu thì không bung
 
 function applyGeo(g) {
   if (!g) return;
@@ -131,6 +132,7 @@ function meta(it) {
 
 function go(it) {
   window.notch.go({ projectId: it.projectId, nodeId: it.nodeId, canvasId: it.canvasId });
+  clearTimeout(N.enterT);   // bấm Mở ở peek khi chưa đủ 0.5 giây: đừng bung danh sách ngay sau đó
   N.hover = false; N.peekId = null;
   update();
 }
@@ -155,8 +157,14 @@ function renderPeek(it) {
 // ─── Khởi động ───────────────────────────────────────────────────────────
 (async () => {
   const island = $('#island');
-  island.addEventListener('mouseenter', () => { clearTimeout(N.leaveT); if (!N.hover) { N.hover = true; update(); } });
-  island.addEventListener('mouseleave', () => { clearTimeout(N.leaveT); N.leaveT = setTimeout(() => { N.hover = false; update(); }, 350); });
+  // Chuột ở lại OPEN_DELAY_MS mới mở, ra trước đó thì thôi. Đang mở thì quay lại kịp là giữ nguyên.
+  island.addEventListener('mouseenter', () => {
+    clearTimeout(N.leaveT);
+    if (N.hover) return;
+    clearTimeout(N.enterT);
+    N.enterT = setTimeout(() => { N.hover = true; update(); }, OPEN_DELAY_MS);
+  });
+  island.addEventListener('mouseleave', () => { clearTimeout(N.enterT); clearTimeout(N.leaveT); N.leaveT = setTimeout(() => { N.hover = false; update(); }, 350); });
   // ⌘+ / ⌘− ở cửa sổ chính đổi cỡ viewport ở đây. Chính app đổi cỡ cửa sổ cũng ra resize,
   // nên chỉ đo lại khi mức zoom thật sự đổi.
   let z = 0;

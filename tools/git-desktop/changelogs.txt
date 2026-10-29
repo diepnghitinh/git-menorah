@@ -94,6 +94,14 @@ New
   project with a router get one line asking them to stay on their task.
   Other SubagentStart hooks are left alone; Remove takes out only this one.
   The hook does nothing while Git Menorah is closed.
+- AI Hub: Main loop picks what the Claude Code conversation you type into
+  runs on, in projects with a router. Claude Code's model (the default)
+  leaves it as it was. Judge each message sorts each message you send into
+  a task, like a subagent's. Advise makes the main loop the advisor: it runs
+  on the advisor model (Opus 5.5 by default), plans the work, splits it
+  along the router's tasks, hands each task to a subagent and checks what
+  comes back. Subagents are judged as usual and run on the model set for
+  their task. Statistics shows these turns as "Advisor (advise mode)".
 - Plugins in the left rail: optional add-ons, each with its own switch and
   options. Vietnamese typing is the first one.
 - Vietnamese typing now works in every text box too: notes, chat, node
@@ -121,6 +129,18 @@ New
   (click one to copy it) and a Send button. Reuse puts one of your earlier
   messages back in the box. Thin scrollbars, and a button that takes you back
   to the latest message.
+- Remote access: use your agents from a phone or another computer on the
+  same network. Open GitMenorah → Remote Access… (File → Remote Access… on
+  Windows, or Settings → Remote access), turn it on and scan the QR code with
+  the phone's camera. The agents open in the phone's web browser, with
+  nothing to install: the list of agents with their status, each agent's
+  Chat (reply from it) and its live terminal, with a key bar (Esc, Tab, ^C,
+  arrows, Enter) and a box to type commands. Copy link opens it on another
+  computer. It is off at every launch. The link holds a secret key; New link
+  replaces it and disconnects every device using the old one, and Settings
+  lists the devices connected. Only local network addresses are let in, and
+  the page can't start or resume agents. The connection isn't encrypted
+  (plain HTTP), so use it on networks you trust.
 
 Changed
 - Vietnamese typing moved from Settings to Plugins › Vietnamese typing.
@@ -132,6 +152,8 @@ Changed
   marks a second time; it is released when you leave the terminal or switch
   apps. Text boxes still leave typing to that app (option on the plugin
   card).
+- The notch opens its agent list once the pointer stays on it for half a
+  second, so passing over it on the way to the menu bar no longer opens it.
 
 Fixed
 - Vietnamese often failed to type in terminals while GoTiengViet or a

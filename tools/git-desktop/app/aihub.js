@@ -4,7 +4,7 @@
 'use strict';
 
 const HUB_TASK_LABEL = {
-  main: 'Main loop', small: 'Side request', explore: 'Explore (read many files)', safety: 'Safety check',
+  main: 'Main loop', advisor: 'Advisor (advise mode)', small: 'Side request', explore: 'Explore (read many files)', safety: 'Safety check',
   judge: 'Router judging', unmatched: 'No task matched', unclassified: 'Unclassified', subagent: 'Subagent',
 };
 const HUB_ROUTER_LABEL = { tasks: 'Task table', se: 'Software Engineering', ai: 'AI Engineer', direct: 'No router' };
@@ -244,7 +244,7 @@ const AIHub = {
         h('p.muted', 'Inference Router for Claude Code: send each subagent task to the right model, and see where turns, tokens and cost go.'),
         h('nav.hub-pagetabs', { role: 'tablist' }, tabs.map(([k, l]) => h(k === this.tab ? 'button.on' : 'button',
           { role: 'tab', 'aria-selected': String(k === this.tab), onclick: () => { if (k !== this.tab) this.openTab(k); } }, l)))),
-      ...(stats ? [this.flowCard()] : open ? this.routerDetail(open) : [this.routerCard(), this.safetyCard(), this.routersList(), this.whereCard()]),
+      ...(stats ? [this.flowCard()] : open ? this.routerDetail(open) : [this.routerCard(), this.safetyCard(), this.mainCard(), this.routersList(), this.whereCard()]),
     );
     this.mount('hub', page, () => { if (stats && this.report) this.drawFlow(); });
     if (stats) this.loadReport();
@@ -282,7 +282,7 @@ const AIHub = {
       ),
       h('div.hub-grid',
         h('label', h('span', 'Upstream URL'), upstream, h('small.muted', 'Empty = the original ANTHROPIC_BASE_URL from ~/.claude/settings.json, the environment, or api.anthropic.com.')),
-        h('label', h('span', 'Judge model'), h('div.hub-inline', jp, jm, jmList), h('small.muted', 'Reads a subagent\'s task and sorts it into one task of the project\'s router. The verdict sticks to the subagent: judged once.')),
+        h('label', h('span', 'Judge model'), h('div.hub-inline', jp, jm, jmList), h('small.muted', 'Reads a subagent\'s task and sorts it into one task of the project\'s router. The verdict sticks to the subagent: judged once. With Main loop on Judge each message, it also judges each message you send.')),
       ),
     );
   },
@@ -306,6 +306,44 @@ const AIHub = {
             ? 'On: the router judges safety checks too, and they run on the model set for the task they are sorted into. Turns carrying Anthropic safeguards still run on Claude.'
             : 'Off: safety checks pass through unchanged on Claude. Turning this on costs one judge call per safety check.')),
         h('label.hub-switch', sw, h('span.hub-slider'))),
+    );
+  },
+
+  // Main loop: mặc định giữ model Claude Code chọn; "judge" chấm lời người dùng mới nhất như một subagent "main";
+  // "advise" cho main loop làm advisor — lập kế hoạch, giao từng task cho subagent, kiểm tra kết quả.
+  mainCard() {
+    const r = this.st.router;
+    const modes = [
+      ['off', 'Claude Code\'s model', 'Turns pass through unchanged. Only subagents are judged.'],
+      ['judge', 'Judge each message', 'Each message you send is judged once; the turns after it run on the model set for its task.'],
+      ['advise', 'Advise', 'One agent plans and coordinates; subagents do the work, each on the model set for its task.'],
+    ];
+    const toasts = {
+      off: 'The main loop runs on the model Claude Code picked again',
+      judge: 'The router now judges each message you send',
+      advise: 'Advise mode on — the main loop plans and hands the work to subagents',
+    };
+    const pick = async (mode) => {
+      if (mode !== r.main && await this.save(() => window.menorah.hubRouterSave({ main: mode }))) { toast(toasts[mode]); this.renderHub(); }
+    };
+    const note = {
+      off: 'Main loop turns run on the model Claude Code picked (/model) and show as "Main loop" in Statistics.',
+      judge: 'Costs one judge call per message you send. Switching models mid-session resends the conversation without prompt cache, so long sessions can cost more.',
+      advise: 'Every main loop turn runs on the advisor model with one extra instruction: plan the work, split it along the router\'s tasks, hand each task to a subagent with the Agent tool and check what comes back, instead of doing the work itself. Subagents are judged as usual. Statistics shows the main loop as "Advisor". The instruction stays the same from turn to turn, so prompt cache keeps working; only the first turn after switching is sent without it. Sessions without the Agent tool pass through unchanged.',
+    }[r.main];
+    const advisor = h('select', h('option', { value: '' }, 'Keep the model Claude Code picks'),
+      [...new Set([...this.st.claudeModels, r.advisor].filter(Boolean))].map((m) => h('option', { value: m, selected: m === r.advisor }, m)));
+    advisor.addEventListener('change', () => this.save(() => window.menorah.hubRouterSave({ advisor: advisor.value || null })).then(() => this.renderHub()));
+    return h('section.hub-card.main-card',
+      h('div.hub-card-head.safety-head', icon('route'), h('div',
+        h('h2', 'Main loop'),
+        h('p.muted', 'The main loop is the Claude Code conversation you type into. Pick what it runs on in sessions of projects with a router.'))),
+      h('div.pv-types.main-modes', { role: 'group', 'aria-label': 'Main loop mode' }, modes.map(([id, label, blurb]) =>
+        h('button.pv-type', { type: 'button', 'aria-pressed': String(id === r.main), onclick: () => pick(id) }, h('div', h('b', label), h('span', blurb))))),
+      h('small.muted.main-note', note),
+      r.main === 'advise' && h('div.hub-grid.main-advise',
+        h('label', h('span', 'Advisor model'), advisor,
+          h('small.muted', 'Plans, delegates and checks on every main loop turn, so this is where a strong model pays off. If Anthropic rejects it, the turn is resent as Claude Code sent it.'))),
     );
   },
 

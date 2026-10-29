@@ -50,7 +50,15 @@ Each task has its own Claude model, with sensible defaults (Opus for architectur
 1. Claude Code sessions opened from a project with a router talk to a small proxy on `127.0.0.1` instead of the API directly.
 2. When a sub-agent starts, a small, cheap judge model (Claude Haiku 4.5 by default, or a provider from Settings) reads the task once and picks one of the router's tasks.
 3. The proxy sends that turn to the model set for the task, then forwards it to your real endpoint: `ANTHROPIC_BASE_URL` from `~/.claude/settings.json`, the environment, or `api.anthropic.com`.
-4. The main conversation, Explore agents, side requests and safety checks pass through untouched. If Anthropic refuses the routed model, the original request is sent again, so a turn never fails because of routing.
+4. Explore agents and side requests pass through untouched. So do the main conversation and safety checks, unless you choose otherwise in AI Hub (**Main loop** below, and **Let the router judge safety checks**). If Anthropic refuses the routed model, the original request is sent again, so a turn never fails because of routing.
+
+### Main loop and advise mode
+
+The **Main loop** card picks what the conversation you type into runs on, in projects with a router:
+
+- **Claude Code's model** (default): turns pass through unchanged. Only sub-agents are routed.
+- **Judge each message**: each message you send is judged once, like a sub-agent task, and the turns after it run on the model set for that task.
+- **Advise**: one agent plans and coordinates, sub-agents do the work. The main loop runs on the **advisor model** (Opus 5.5 by default) with one extra instruction: plan the work, split it along the router's tasks, hand each task to a sub-agent and check what comes back. Each sub-agent is then judged as usual and runs on the model set for its task, so a strong model plans while cheaper ones write the tests and docs. Questions that need no work are answered directly. Sessions without the Agent tool pass through unchanged, and if Anthropic refuses the advisor model the turn is resent as Claude Code sent it.
 
 ### Benefits
 
@@ -133,6 +141,24 @@ Open **GitMenorah → Settings… → Terminal limits** (`⌘,`) and set:
 - **Max RAM (GB):** when the limit is hit, the process using the most memory is stopped and you get a notification.
 
 Your shell and the agent itself are never throttled or killed, only the processes they spawn. On Windows, usage is measured but not enforced yet.
+
+### Remote access from your phone
+
+Open **GitMenorah → Remote Access…** (or **Settings… → Remote access**; **File → Remote Access…** on Windows), click **Turn on** and scan the QR code with your phone's camera. Your agents open in the phone's web browser, with nothing to install:
+
+- **Agent list** grouped by project, with each agent's status (running, waiting, stopped) and its last message.
+- **Chat** shows the conversation as in the Chat panel. Reply from the message box.
+- **Terminal** streams the live session, with a key bar (Esc, Tab, ⇧Tab, ^C, arrows, Enter) and a box to type commands.
+
+On another computer, use **Copy link** and open the link in any browser. The device must be on the same Wi-Fi or office network as your Mac or PC (Tailscale addresses work too).
+
+Typing into an agent's terminal means running commands on your machine, so access is kept tight:
+
+- Remote access is off by default, and off again every time GitMenorah starts.
+- The link carries a 128-bit secret key after the `#`, so it stays out of request URLs and server logs, and the page removes it from the address bar. **New link** replaces the key and disconnects every device that used the old one. Settings lists the devices connected.
+- Only private network addresses are let in, and an address that gets the key wrong 8 times in a minute is locked out for a minute.
+- The page reads and types into sessions that are already running. It can't start or resume agents.
+- The connection is plain HTTP, not encrypted: someone watching the network could read it, key included. Use it on networks you trust, not public Wi-Fi.
 
 ---
 

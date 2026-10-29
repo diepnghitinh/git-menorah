@@ -191,3 +191,14 @@ func TestHasLocale(t *testing.T) {
 		}
 	}
 }
+
+// pty-peek chỉ xem: node chưa chạy thì báo lỗi và tuyệt đối không mở tiến trình (người xem từ xa
+// không có quyền khởi chạy).
+func TestPtyPeekNeverSpawns(t *testing.T) {
+	if _, err := ptyPeek("no-such-node"); err == nil {
+		t.Fatal("ptyPeek trên node chưa chạy phải báo lỗi")
+	}
+	if getSession("no-such-node") != nil {
+		t.Fatal("ptyPeek không được tạo phiên")
+	}
+}

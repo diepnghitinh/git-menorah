@@ -712,6 +712,10 @@ body.resizing-row #git-frame { pointer-events: none; }
 .safety-row { display: flex; gap: 20px; align-items: center; justify-content: space-between; }
 .safety-row > div { display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
 .safety-row small { font-size: 12px; }
+/* Main loop: ba chế độ (Claude Code's model / Judge each message / Advise) */
+.pv-types.main-modes { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); margin: 14px 0 10px; }
+.main-note { display: block; font-size: 12px; max-width: 760px; }
+.main-advise { margin-top: 14px; max-width: 760px; }
 .plugin-row { display: flex; gap: 14px; align-items: flex-start; }
 .plugin-ico { flex: none; width: 40px; height: 40px; border-radius: 10px; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; }
 .plugin-ico .i { width: 22px; height: 22px; }

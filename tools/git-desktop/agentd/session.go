@@ -57,6 +57,9 @@ type session struct {
 	mu        sync.Mutex
 	sessionID string
 	buf       []byte
+	total     int64 // tổng byte đã đọc từ PTY (buf chỉ giữ phần đuôi) — mốc để người xem từ xa nối liền
+	cols      int   // cỡ PTY hiện tại
+	rows      int
 	exited    bool
 
 	writes chan []byte
@@ -269,7 +272,7 @@ func ptyStart(o startOpts) (map[string]any, error) {
 		return nil, err
 	}
 	s = &session{
-		nodeID: o.NodeID, agent: o.Agent, cwd: cwd, startedAt: nowMs(), proc: proc, sessionID: sid,
+		nodeID: o.NodeID, agent: o.Agent, cwd: cwd, startedAt: nowMs(), proc: proc, sessionID: sid, cols: cols, rows: rows,
 		writes: make(chan []byte, 1024), done: make(chan struct{}), gate: make(chan struct{}),
 	}
 	sessMu.Lock()
@@ -281,6 +284,22 @@ func ptyStart(o startOpts) (map[string]any, error) {
 		go s.discover()
 	}
 	return map[string]any{"buffer": "", "sessionId": sid, "attached": false, "started": true}, nil
+}
+
+// Chỉ xem: bộ đệm hiện có + cỡ PTY, không bao giờ mở tiến trình (khác pty-start). Dành cho người
+// xem từ xa (trình duyệt trong mạng LAN) — họ không được khởi chạy gì. "total" là số byte đã đọc
+// từ đầu phiên: sự kiện data có "end" ≤ total thì đã nằm trong buffer, bỏ đi để khỏi lặp.
+func ptyPeek(nodeID string) (map[string]any, error) {
+	s := getSession(nodeID)
+	if s == nil {
+		return nil, fmt.Errorf("not running")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return map[string]any{
+		"buffer": string(s.buf), "total": s.total, "cols": s.cols, "rows": s.rows,
+		"sessionId": s.sessionID, "agent": s.agent,
+	}, nil
 }
 
 // Ghi phím gõ ở goroutine riêng: tiến trình con đang bị hãm (SIGSTOP) không đọc PTY, ghi sẽ
@@ -314,6 +333,9 @@ func (s *session) write(data string) {
 
 func (s *session) resize(cols, rows int) {
 	_ = s.proc.Resize(cols, rows)
+	s.mu.Lock()
+	s.cols, s.rows = cols, rows
+	s.mu.Unlock()
 	s.lastIn.Store(time.Now().UnixMilli())
 }
 func (s *session) kill() { s.proc.Kill() }
@@ -334,6 +356,7 @@ func (s *session) run() {
 					c := append([]byte(nil), whole...)
 					s.mu.Lock()
 					s.buf = append(s.buf, c...)
+					s.total += int64(len(c))
 					if len(s.buf) > bufMax {
 						s.buf = append([]byte(nil), keepTail(s.buf, bufMax*3/4)...)
 					}
@@ -355,10 +378,11 @@ func (s *session) run() {
 
 	var pending []byte
 	var flushC <-chan time.Time
+	var seen int64 // byte đã nhận từ PTY tính đến hết đợt đang gom — "end" của sự kiện data
 	flush := func() {
 		<-s.gate
 		if len(pending) > 0 {
-			emit("data", map[string]any{"nodeId": s.nodeID, "data": string(pending)})
+			emit("data", map[string]any{"nodeId": s.nodeID, "data": string(pending), "end": seen})
 			pending = nil
 		}
 		flushC = nil
@@ -373,6 +397,7 @@ func (s *session) run() {
 				break
 			}
 			pending = append(pending, c...)
+			seen += int64(len(c))
 			if flushC == nil {
 				flushC = time.After(flushWait)
 			}

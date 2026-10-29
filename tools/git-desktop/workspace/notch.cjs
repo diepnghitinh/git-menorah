@@ -2,7 +2,7 @@
 // giữa mép trên màn hình có tai thỏ (màn liền máy; không có thì màn chính).
 //
 // Thu gọn là viên đen ôm tai thỏ: cánh trái là agent nổi bật nhất, cánh phải là số phiên
-// đang chạy. Rê chuột vào thì mở danh sách; một agent vừa chạy xong lượt thì "ló" ra một
+// đang chạy. Rê chuột vào, ở lại nửa giây thì mở danh sách; một agent vừa chạy xong lượt thì "ló" ra một
 // dòng vài giây. Trang notch.html tự quyết chế độ và chiều cao, ở đây chỉ đặt khung cửa sổ.
 'use strict';
 

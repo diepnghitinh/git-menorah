@@ -8,6 +8,8 @@
 //   - Mỗi lượt /v1/messages được xếp đường đi: "Bảng Tác vụ" (vòng chính, việc phụ, Explore, kiểm tra
 //     an toàn) hoặc router của project ("Software Engineering" / "AI Engineer") — subagent khác Explore đi
 //     chấm: model chấm đọc đề bài, xếp vào một task của router. Kết quả chấm dính theo subagent.
+//     Main loop (mặc định đi thẳng): "judge" chấm theo lời người dùng mới nhất, như một subagent "main";
+//     "advise" cho main loop làm advisor — chạy model advisor, lập kế hoạch, giao từng task cho subagent.
 //   - Task có model Claude riêng thì lượt của subagent gửi model đó; Anthropic từ chối (model không
 //     nhận tham số của lượt) thì gửi lại model Claude Code chọn. Đích ở nhà cung cấp khác mới được
 //     ghi nhận: lượt vẫn chạy bằng Claude cho tới khi có lớp dịch giao thức.
@@ -125,6 +127,7 @@ const TASKS = ROUTERS.flatMap((r) => r.tasks);
 const TASK_IDS = TASKS.map((t) => t.id);
 
 const CLAUDE_MODELS = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-haiku-4-5', 'claude-fable-5-1', 'claude-opus-5', 'claude-sonnet-5'];
+const ADVISOR_MODEL = 'claude-opus-5-5';   // model mặc định của main loop ở chế độ advise
 
 function judgeSystemPrompt(router) {
   return [
@@ -142,7 +145,32 @@ function judgeSystemPrompt(router) {
   ].join('\n');
 }
 const trimPrompt = (p) => (p.length <= PROMPT_HEAD + PROMPT_TAIL ? p : `${p.slice(0, PROMPT_HEAD)}\n[…]\n${p.slice(-PROMPT_TAIL)}`);
-const judgeUserMessage = (agentType, prompt) => `Agent type: ${agentType}\n\nTask given to the sub-agent:\n${trimPrompt(prompt)}`;
+const judgeUserMessage = (agentType, prompt) => (agentType === MAIN_AGENT
+  ? `Agent type: main (the coding agent itself, not a sub-agent)\n\nLatest request from the user:\n${trimPrompt(prompt)}`
+  : `Agent type: ${agentType}\n\nTask given to the sub-agent:\n${trimPrompt(prompt)}`);
+
+// Chế độ advise: khối thêm vào cuối system của main loop. Cùng router thì không đổi giữa các lượt nên
+// prompt cache vẫn trúng. Task kể đúng lời model chấm đọc, để mỗi đề bài giao đi rơi gọn vào một task.
+function advisePrompt(router, tool) {
+  return [
+    `Git Menorah Inference Router (${router.name}) runs this session in advise mode. You are the advisor: you plan the work and coordinate subagents; the subagents do the work.`,
+    '',
+    '1. Plan. Read only what you need to understand the request, then split the work into tasks. Keep each task to one kind of work from this list, so the router can run it on the model set for that kind:',
+    ...router.tasks.map((t) => `   - ${t.name}: ${t.guide}`),
+    `2. Delegate. Start one subagent per task with the ${tool} tool. Give each a self-contained brief: the goal, the files and facts it needs, what is already decided, and what to report back. Leave the subagent's model unset: the router picks it from the task.`,
+    '3. Coordinate. Run independent tasks in parallel and dependent ones in order, passing on what earlier subagents found. When a result is wrong or incomplete, send a follow-up task instead of fixing it yourself.',
+    '4. Check and report. Check the results against the request, then tell the user what changed, what was verified and what is left.',
+    '',
+    'Do not edit files or run long commands yourself; keep your own tool use to the small reads and checks you need to plan and to verify. When a request needs no work done (a question, a summary, a plan the user asked for), answer it yourself.',
+  ].join('\n');
+}
+// Lượt main loop ở chế độ advise: khối advise vào cuối system, model advisor (null = giữ model Claude Code chọn).
+function adviseBody(body, router, tool, model) {
+  const text = advisePrompt(router, tool);
+  const system = typeof body.system === 'string' ? `${body.system}\n\n${text}`
+    : [...(Array.isArray(body.system) ? body.system : []), { type: 'text', text }];
+  return { ...body, system, model: model || body.model };
+}
 
 // ─── Giá Claude ($ / 1M token) — tính chi phí cục bộ ───────────────────────
 // [mẫu tên model, vào, ra, đọc cache]. Ghi cache 5 phút = 1,25 × giá vào. Mẫu cụ thể đứng trước.
@@ -205,6 +233,12 @@ const EXPLORE_SIGNATURE = /file search specialist for Claude Code/i;
 const SAFETY_SIGNATURES = [/security monitor/i, /<severity>/i, /policy spec/i];
 const INJECTION_SIGNATURES = [/command[_ ]injection/i, /prompt[_ ]injection/i];
 const SAFETY_AGENT = 'safety-check';   // agent_type ghi cho lượt kiểm tra an toàn được chấm
+const MAIN_AGENT = 'main';             // agent_type ghi cho lượt main loop được chấm
+const MAIN_MODES = ['off', 'judge', 'advise'];   // main loop: đi thẳng | chấm từng lời | advisor điều phối subagent
+const ADVISOR_TASK = 'advisor';        // task ghi cho lượt main loop ở chế độ advise
+const AGENT_TOOLS = ['Agent', 'Task']; // công cụ mở subagent của Claude Code (bản cũ tên Task)
+// Tên công cụ mở subagent của lượt; null = phiên không giao việc được cho subagent.
+const agentTool = (body) => (Array.isArray(body.tools) ? body.tools : []).map((t) => asRecord(t).name).find((n) => AGENT_TOOLS.includes(n)) || null;
 
 // → { router: 'tasks', task, safeguards? } | { router: 'active', agentType } | { router: 'active', task: 'unclassified' }
 // 'active' = router gán cho project của phiên (Software Engineering / AI Engineer), onMessages điền vào.
@@ -247,7 +281,8 @@ function createStore(dir) {
   try { cfg = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { cfg = {}; }
   cfg.providers = asRecord(cfg.providers);
   for (const p of Object.values(cfg.providers)) if (p && p.key && !p.addedAt) p.addedAt = Date.now();   // bản cũ: có khóa = đã thêm
-  cfg.router = { enabled: false, safety: false, upstream: '', judge: { provider: 'claude', model: 'claude-haiku-4-5' }, tasks: {}, ...asRecord(cfg.router) };
+  cfg.router = { enabled: false, safety: false, main: 'off', advisor: ADVISOR_MODEL, upstream: '', judge: { provider: 'claude', model: 'claude-haiku-4-5' }, tasks: {}, ...asRecord(cfg.router) };
+  if (!MAIN_MODES.includes(cfg.router.main)) cfg.router.main = cfg.router.main === true ? 'judge' : 'off';   // bản thử: công tắc bật/tắt
   cfg.router.projects = asRecord(cfg.router.projects);   // projectId → id router
   cfg.router.global ??= null;                             // router cho Claude Code ngoài app
   cfg.proxy = asRecord(cfg.proxy);                        // { port, token } cố định
@@ -593,20 +628,35 @@ function createHub({ app, handle, log = () => {}, projects = () => [] }) {
     if (!body || typeof body !== 'object') return forward(req, res, { pathAndQuery, body: raw });
 
     const route = classify(withCaught(req.headers), body);
+    const r = store.cfg.router;
     // Bật "chấm lượt kiểm tra an toàn": chấm như một subagent; lượt có safeguards của Anthropic vẫn để Claude.
-    const safety = !!router && route.task === 'safety' && !route.safeguards && store.cfg.router.safety;
+    const safety = !!router && route.task === 'safety' && !route.safeguards && r.safety;
     if (safety) Object.assign(route, { router: 'active', agentType: SAFETY_AGENT });
+    // Main loop "judge": chấm theo lời người dùng mới nhất — mỗi lời chấm một lần, các lượt
+    // tool loop sau đó trúng cache. `safeguards` có mặt ở mọi lượt main nên không loại theo nó.
+    const main = !!router && route.task === 'main' && r.main === 'judge';
+    if (main) Object.assign(route, { router: 'active', agentType: MAIN_AGENT });
+    // Main loop "advise": không chấm — lượt chạy model advisor, lập kế hoạch và giao việc cho subagent
+    // (subagent vẫn đi chấm). Phiên không có công cụ mở subagent thì không giao được: đi thẳng như thường.
+    const adviseTool = !!router && route.task === 'main' && r.main === 'advise' ? agentTool(body) : null;
+    if (adviseTool) Object.assign(route, { router: 'active', task: ADVISOR_TASK });
     // Project chưa gán router: đi thẳng, không chấm, vẫn ghi để báo cáo thấy lượt.
     if (!router) Object.assign(route, { router: DIRECT, task: route.task || 'subagent' });
     if (route.router === 'active') route.router = router.id;
     const row = { project, router: route.router, task: route.task, agentType: route.agentType, session: headerOf(req.headers, 'x-claude-code-session-id') };
     let send = raw, retry = null;
+    if (adviseTool) {
+      send = Buffer.from(JSON.stringify(adviseBody(body, router, adviseTool, r.advisor)));
+      row.outcome = 'advise';
+      // Anthropic từ chối (model advisor không nhận tham số của lượt…): gửi lại đúng request Claude Code gửi.
+      retry = () => { row.outcome = 'advise_fallback'; forward(req, res, { pathAndQuery, body: raw, onDone: done }); };
+    }
     if (router && route.agentType) {
-      const prompt = safety ? lastUserPrompt(body) : taskPrompt(body);
+      const prompt = safety || main ? lastUserPrompt(body) : taskPrompt(body);
       const v = prompt ? await verdictFor(router, route.agentType, prompt, req.headers, project) : { task: null, outcome: 'no_match' };
       row.task = v.task || 'unmatched';
       row.outcome = v.outcome;
-      const conf = v.task ? store.cfg.router.tasks[v.task] : null;
+      const conf = v.task ? r.tasks[v.task] : null;
       if (conf?.claude && conf.claude !== body.model) {
         send = Buffer.from(JSON.stringify({ ...body, model: conf.claude }));
         row.outcome = 'claude_model';
@@ -898,7 +948,7 @@ curl -sf -m 3 -X POST -H 'content-type: application/json' --data-binary @- '${ur
       }),
       routers: ROUTERS,
       claudeModels: CLAUDE_MODELS,
-      router: { enabled: !!r.enabled, safety: !!r.safety, upstream: r.upstream, judge: r.judge, tasks: r.tasks, projects: r.projects, global: r.global },
+      router: { enabled: !!r.enabled, safety: !!r.safety, main: r.main, advisor: r.advisor, upstream: r.upstream, judge: r.judge, tasks: r.tasks, projects: r.projects, global: r.global },
       claudeConfig: claudeConfig(),
       hookConfig: hookConfig(),
       projects: projectList(),
@@ -962,6 +1012,8 @@ curl -sf -m 3 -X POST -H 'content-type: application/json' --data-binary @- '${ur
     const r = store.cfg.router;
     if (typeof x?.enabled === 'boolean') r.enabled = x.enabled;
     if (typeof x?.safety === 'boolean') r.safety = x.safety;
+    if (MAIN_MODES.includes(x?.main)) r.main = x.main;
+    if (x && 'advisor' in x) r.advisor = /^claude-[a-z0-9.-]{1,80}$/.test(x.advisor || '') ? x.advisor : null;
     for (const [pid, rid] of Object.entries(asRecord(x?.projects))) {
       if (!/^[\w-]{1,64}$/.test(pid) || pid === OUTSIDE) continue;
       if (ROUTERS.some((d) => d.id === rid)) r.projects[pid] = rid;
@@ -1058,4 +1110,4 @@ function usageTap(contentType) {
   };
 }
 
-module.exports = { createHub, classify, parseVerdict, taskPrompt, claudeCost, usageTap, ROUTERS };
+module.exports = { createHub, classify, parseVerdict, taskPrompt, adviseBody, claudeCost, usageTap, ROUTERS };

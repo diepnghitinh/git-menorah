@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
+<title>GitMenorah · Remote</title>
+<link rel="stylesheet" href="vendor/xterm/css/xterm.css">
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="remote.css">
+</head>
+<body>
+
+<!-- Trang cho trình duyệt điện thoại / máy khác trong LAN: xem và gõ vào các agent đang chạy trên máy
+     chạy GitMenorah. Phục vụ bởi workspace/remote.cjs; dùng lại util.js và chat.js của app. -->
+<div id="rm-root"></div>
+<div id="modal" class="modal" hidden></div>
+<div id="toast" class="toast" hidden></div>
+
+<script src="vendor/xterm/lib/xterm.js"></script>
+<script src="vendor/addon-unicode11/lib/addon-unicode11.js"></script>
+<script src="util.js"></script>
+<script src="chat.js"></script>
+<script src="remote.js"></script>
+</body>
+</html>

@@ -88,6 +88,10 @@ contextBridge.exposeInMainWorld('menorah', {
   hubHookRemove: () => ipcRenderer.invoke('ws:hub-hook-remove'),
   hubJudgeTest: (prompt, router) => ipcRenderer.invoke('ws:hub-judge-test', prompt, router),
 
+  // Remote access: trình duyệt trong mạng LAN điều khiển agent sau khi quét mã QR (mặc định tắt).
+  remote: () => ipcRenderer.invoke('ws:remote-state'),
+  remoteSet: (x) => ipcRenderer.invoke('ws:remote-set', x),
+  remoteRotate: () => ipcRenderer.invoke('ws:remote-rotate'),
 
   onCommand: listeners('ws:command'),
 });

@@ -375,7 +375,7 @@ const app = {
     }
   },
 
-  // ─── Settings: Accounts · Terminal limits ──────────────────────────────
+  // ─── Settings: Accounts · Terminal limits · Remote access ──────────────
   // One dialog with a tab per section. A pane renders into `body` and returns its cleanup.
   async openSettings(tab = 'accounts') {
     if (!$('#modal').hidden) return;
@@ -385,6 +385,7 @@ const app = {
       const panes = {
         accounts: ['Accounts', (b) => this.accountsPane(b, close)],
         limits: ['Terminal limits', (b) => this.limitsPane(b, close)],
+        remote: ['Remote access', (b) => this.remotePane(b, close)],
       };
       const tabs = h('div.set-tabs', { role: 'tablist' });
       const body = h('div.set-body');
@@ -551,6 +552,79 @@ const app = {
     body.onkeydown = (e) => { if (e.key === 'Enter' && st.supported) { e.preventDefault(); save(); } };
     cpuIn.focus();
     return () => { clearInterval(poll); body.onkeydown = null; };
+  },
+
+  // A phone or another computer on the same network opens a web page served by the backend
+  // (workspace/remote.cjs): the agent list, each agent's Chat and terminal, typing into them.
+  // Off by default and off again at every launch. The QR code carries the link with a secret
+  // key; New link replaces the key, which disconnects every device using the old one.
+  async remotePane(body, close) {
+    let st = await window.menorah.remote();
+    let shown = '', listed = '', devices = [];
+    const card = h('div.acct-list');
+    const rest = h('div');
+    const apply = async (x) => {
+      try { st = await window.menorah.remoteSet(x); } catch (e) { toast(errText(e)); }
+      shown = '';
+      paint();
+    };
+    const renew = async () => {
+      try { st = await window.menorah.remoteRotate(); toast('New link ready. Devices using the old one were disconnected.'); } catch (e) { toast(errText(e)); }
+      paint();
+    };
+    const link = () => {
+      const pick = st.addresses.length > 1 && h('label.field', h('span', 'Network'),
+        h('select', { onchange: (e) => apply({ address: e.target.value }) },
+          st.addresses.map((a) => h('option', { value: a.address, selected: a.address === st.address }, `${a.address} (${a.name})`))));
+      return h('div.acct',
+        h('img', { src: st.qr, width: 148, height: 148, alt: 'QR code of the link' }),
+        h('div.grow',
+          h('b', "Scan with your phone's camera"),
+          h('div.help', "It opens your agents in the phone's browser. For another computer, use Copy link."),
+          h('div.help.mono', st.url.replace(/#.*$/, '')),
+          pick));
+    };
+    const paint = () => {
+      const live = st.on && !!st.url;
+      const sig = JSON.stringify([st.on, st.url, st.error, st.addresses]);
+      if (sig !== shown) {
+        shown = sig;
+        listed = '';
+        devices = [];
+        card.replaceChildren(...[
+          h('div.acct',
+            h('div.grow', h('b', 'Remote access'), h('span.sub', st.on ? `On, port ${st.port} · turns off when GitMenorah quits` : 'Off')),
+            h(`button${st.on ? '' : '.primary'}`, { onclick: (e) => { e.currentTarget.disabled = true; apply({ on: !st.on }); } }, st.on ? 'Turn off' : 'Turn on')),
+          live && link(),
+        ].filter(Boolean));
+        rest.replaceChildren(...[
+          st.on && !st.url && h('div.err', "This computer isn't on a local network. Connect it to Wi-Fi or Ethernet."),
+          st.error && h('div.err', st.error),
+          h('div.help', st.on
+            ? "Anyone with the link can read your agents and type into them, so keep it to your own devices. The connection isn't encrypted (plain HTTP): use it on networks you trust, not public Wi-Fi."
+            : 'The phone or computer must be on the same Wi-Fi or office network as this one. Nothing to install: it works in the web browser.'),
+          h('div.actions',
+            live ? [h('button', { onclick: renew }, 'New link'), h('button', { onclick: () => copyText(st.url, 'Link') }, 'Copy link')] : null,
+            h('button.primary', { onclick: () => close(true) }, 'Done')),
+        ].filter(Boolean));
+      }
+      // Devices change every few seconds: swap only their rows, so an open Network menu stays open.
+      const now = live ? st.clients.map((c) => [c.ua || 'Device', `${c.ip} · connected ${timeAgo(c.since)}`]) : [];
+      const sig2 = JSON.stringify([live, now]);
+      if (sig2 === listed) return;
+      listed = sig2;
+      for (const r of devices) r.remove();
+      devices = !live ? [] : now.length
+        ? now.map(([ua, sub]) => h('div.acct', h('div.grow', h('span', ua), h('span.sub', sub))))
+        : [h('div.acct', h('div.grow', h('span.sub', 'No devices connected yet.')))];
+      card.append(...devices);
+    };
+    body.replaceChildren(
+      h('p', 'Use your agents from a phone or another computer on the same network: read the Chat, watch the terminal and type into it.'),
+      card, rest);
+    paint();
+    const poll = setInterval(async () => { try { st = await window.menorah.remote(); paint(); } catch {} }, 2000);
+    return () => clearInterval(poll);
   },
 
   // ─── Clone from URL ─────────────────────────────────────────────────────
