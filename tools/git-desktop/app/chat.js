@@ -4,8 +4,9 @@
 'use strict';
 
 class ChatView {
-  constructor(node, { write, resume, onFocus, isWin, onFiles, sizeKey, drop }) {
+  constructor(node, { write, resume, onFocus, isWin, onFiles, sizeKey, drop, source }) {
     this.node = node;               // doc node (agent, sessionId)
+    this.source = source;           // (offset) => đọc transcript khác (sub agent trên canvas): khung chỉ xem, không có ô soạn
     this.write = write;             // (data) => gửi vào PTY
     this.resume = resume;           // (prompt) => mở lại phiên đã dừng rồi gửi prompt (Canvas.resumeSend)
     this.note = '';                 // việc app đang làm thay người dùng (Resuming…, Compacting…)
@@ -31,9 +32,9 @@ class ChatView {
     this.stateDot = h('span.status-dot');
     this.stateText = h('span');
     const key = (label, data, title) => h('button.chat-key', { type: 'button', title, onclick: () => { this.write(data); this.input.focus(); } }, label);
-    this.el = h('div.chat', { onmousedown: onFocus },
+    this.el = h(`div.chat${source ? '.read-only' : ''}`, { onmousedown: onFocus },
       h('div.chat-scroll', this.log, this.jump),
-      h('div.chat-foot',
+      source ? null : h('div.chat-foot',
         this.filesEl,
         this.composer = h('div.composer',
           sizeKey ? h('div.composer-rz', { title: 'Drag to make the message box taller · double-click to reset' }) : null,
@@ -53,6 +54,7 @@ class ChatView {
       const c = e.target.closest('.msg code');
       if (c && !c.closest('pre') && getSelection().isCollapsed) copyText(c.textContent, `“${clipText(c.textContent)}”`);
     });
+    if (source) return;
     this.input.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); this.send(); }
       else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.isComposing && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey && this.recall(e.key === 'ArrowUp' ? -1 : 1)) e.preventDefault();
@@ -219,7 +221,7 @@ class ChatView {
 
   async read() {
     let r;
-    try { r = await window.menorah.chatRead({ nodeId: this.node.id, agent: this.node.agent, sessionId: this.node.sessionId, offset: this.offset }); }
+    try { r = await (this.source ? this.source(this.offset) : window.menorah.chatRead({ nodeId: this.node.id, agent: this.node.agent, sessionId: this.node.sessionId, offset: this.offset })); }
     catch { return; }
     if (r.sessionId !== this.sessionId) {
       // Phiên đổi (Codex vừa nhận id, /clear…): offset cũ thuộc tệp khác — đọc lại từ đầu.
@@ -264,17 +266,18 @@ class ChatView {
     if (this.pending) begin({ text: this.pending.text, ts: this.pending.at, pending: true });
     const out = turns.map((t, i) => {
       t.last?.classList.add('last');
+      // Khung chỉ xem không có khung tệp trên ô soạn — lượt cuối cũng kê tệp ngay trong lượt.
       return h('div.turn', t.user ? this.userMsg(t.user) : null, ...t.items,
-        i < turns.length - 1 && t.files.size ? this.fileList(t.files) : null);
+        (i < turns.length - 1 || this.source) && t.files.size ? this.fileList(t.files) : null);
     });
     if (!out.length) {
-      out.push(h('div.chat-empty', this.node.agent === 'codex' && !this.node.sessionId
-        ? 'No transcript for this Codex session yet. Send the first message and the conversation shows up here.'
-        : 'No messages yet. Type a request below, or switch to CLI to work in the terminal.'));
+      out.push(h('div.chat-empty', this.source ? 'Nothing here yet — the sub agent\'s steps show up as soon as it starts working.'
+        : this.node.agent === 'codex' && !this.node.sessionId
+          ? 'No transcript for this Codex session yet. Send the first message and the conversation shows up here.'
+          : 'No messages yet. Type a request below, or switch to CLI to work in the terminal.'));
     }
     this.log.replaceChildren(...out);
-    this.renderFiles(turns.at(-1)?.files);
-    this.renderMeta(msgs);
+    if (!this.source) { this.renderFiles(turns.at(-1)?.files); this.renderMeta(msgs); }
     if (atBottom || this.pending) this.log.scrollTop = this.log.scrollHeight;
     this.jump.hidden = this.nearBottom();
   }
@@ -300,7 +303,7 @@ class ChatView {
       h('div.user-text', m.text, m.images ? h('span.img-tag', `[${m.images} image${m.images > 1 ? 's' : ''}]`) : null),
       m.pending ? null : h('div.user-acts',
         m.ts ? h('span.msg-time', { title: new Date(m.ts).toLocaleString() }, timeAgo(m.ts)) : null,
-        this.btn('restart', 'Reuse — put this message back in the box to edit and send again', () => { this.input.value = m.text; this.autosize(); this.input.focus(); }),
+        this.source ? null : this.btn('restart', 'Reuse — put this message back in the box to edit and send again', () => { this.input.value = m.text; this.autosize(); this.input.focus(); }),
         this.btn('copy', 'Copy message', () => copyText(m.text, 'Message'))));
     return h('div.turn-user', box);
   }

@@ -522,6 +522,8 @@ async function setup({ app, gitOrigin, api, settings }) {
 
   // Sub agent của các node Claude: { nodeId: [...] }. agentd bỏ sub agent đã xong quá 15 phút.
   handle('ws:subagents', (e, list) => agentd.call('subagents', (Array.isArray(list) ? list : []).map((x) => ({ nodeId: x?.nodeId || '', sessionId: x?.sessionId || '' }))));
+  // Transcript của một sub agent cho khung chi tiết trên canvas (agentd kiểm agentId trước khi mở tệp).
+  handle('ws:subagent-read', (e, x) => agentd.call('subagent-read', { nodeId: x?.nodeId || '', sessionId: x?.sessionId || '', agentId: String(x?.agentId || ''), offset: +x?.offset || 0 }));
 
   // Chat
   handle('ws:chat-read', (e, { nodeId, agent, sessionId, offset }) => agentd.call('chat-read', { nodeId: nodeId || '', agent: agent || '', sessionId: sessionId || '', offset: +offset || 0 }));

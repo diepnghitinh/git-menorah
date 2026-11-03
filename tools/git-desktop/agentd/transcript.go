@@ -225,6 +225,7 @@ type claudeLine struct {
 	IsCompactSummary bool            `json:"isCompactSummary"`
 	Timestamp        string          `json:"timestamp"`
 	ToolUseResult    json.RawMessage `json:"toolUseResult"`
+	RequestedModel   string          `json:"requestedModel"` // model Claude Code xin; message.model là model đã trả lời
 	Message          *struct {
 		Content    json.RawMessage `json:"content"`
 		Model      string          `json:"model"`
@@ -616,9 +617,22 @@ func codexOutput(raw json.RawMessage) (string, bool) {
 	return s, false
 }
 
+// Transcript của sub agent: dòng nào cũng isSidechain (transcript chính bỏ các dòng đó) — đọc như dòng thường.
+func parseSubagentLine(raw []byte) []message {
+	var j claudeLine
+	if json.Unmarshal(raw, &j) != nil {
+		return nil
+	}
+	j.IsSidechain = false
+	return claudeMessages(&j)
+}
+
 func parserFor(agent string) func([]byte) []message {
-	if agent == "codex" {
+	switch agent {
+	case "codex":
 		return parseCodexLine
+	case "subagent":
+		return parseSubagentLine
 	}
 	return parseClaudeLine
 }
@@ -782,13 +796,14 @@ func lastAssistantText(agent, sessionID string) string {
 // agent-<id>.meta.json (agentType, description). Đọc nối tiếp theo offset, nhớ theo tệp.
 
 type subState struct {
-	offset      int64
-	steps       int
-	start, last float64
-	tool        string
-	done        bool
-	tokens      float64
-	rest        []byte
+	offset       int64
+	steps        int
+	start, last  float64
+	tool         string
+	done         bool
+	tokens       float64
+	model, asked string // model của lượt gần nhất và model Claude Code xin cho lượt đó
+	rest         []byte
 }
 
 type subagent struct {
@@ -802,6 +817,10 @@ type subagent struct {
 	Tokens      float64 `json:"tokens"`
 	Start       float64 `json:"start"`
 	Last        float64 `json:"last"`
+	// Model đã trả lời lượt gần nhất (Opus 5.5…); Asked = model Claude Code xin, chỉ có khi khác
+	// Model — Inference Router của AI Hub đã chuyển lượt sang model khác.
+	Model string `json:"model,omitempty"`
+	Asked string `json:"asked,omitempty"`
 }
 
 var (
@@ -898,6 +917,10 @@ func readSubagent(file string) subState {
 			if m.Usage != nil {
 				c.tokens = m.Usage.total()
 			}
+			// "<synthetic>": tin Claude Code tự ghi (lỗi API, bị ngắt), không phải lượt của model nào.
+			if m.Model != "" && m.Model[0] != '<' {
+				c.model, c.asked = m.Model, j.RequestedModel
+			}
 			var parts []contentPart
 			_ = json.Unmarshal(m.Content, &parts)
 			for _, part := range parts {
@@ -921,15 +944,39 @@ func readSubagent(file string) subState {
 	return *c
 }
 
-var agentFileRe = regexp.MustCompile(`^agent-.+\.jsonl$`)
+var (
+	agentFileRe = regexp.MustCompile(`^agent-.+\.jsonl$`)
+	agentIDRe   = regexp.MustCompile(`^[\w-]{1,80}$`)
+)
+
+// Thư mục sub agent của một phiên Claude; "" = phiên chưa có transcript.
+func subagentDir(sessionID string) string {
+	main := claudeTranscript(sessionID)
+	if main == "" {
+		return ""
+	}
+	return filepath.Join(strings.TrimSuffix(main, ".jsonl"), "subagents")
+}
+
+// Transcript của một sub agent (khung chi tiết trên canvas). id lấy từ renderer — chỉ nhận chữ,
+// số, _ và -, khỏi đọc ra ngoài thư mục subagents.
+func subagentFile(sessionID, id string) string {
+	dir := subagentDir(sessionID)
+	if dir == "" || !agentIDRe.MatchString(id) {
+		return ""
+	}
+	if f := filepath.Join(dir, "agent-"+id+".jsonl"); exists(f) {
+		return f
+	}
+	return ""
+}
 
 func subagents(sessionID string) []subagent {
 	out := []subagent{}
-	main := claudeTranscript(sessionID)
-	if main == "" {
+	dir := subagentDir(sessionID)
+	if dir == "" {
 		return out
 	}
-	dir := filepath.Join(strings.TrimSuffix(main, ".jsonl"), "subagents")
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return out
@@ -968,9 +1015,15 @@ func subagents(sessionID string) []subagent {
 		if last == 0 {
 			last = mtime
 		}
+		// So tên đã gọn: claude-fable-5-1[1m] xin, claude-fable-5-1 trả lời là cùng một model.
+		model, asked := prettyModel(c.model), prettyModel(c.asked)
+		if asked == model {
+			asked = ""
+		}
 		out = append(out, subagent{
 			ID: n[6 : len(n)-6], Type: typ, Description: meta.Description, Background: meta.RequestShape == "background",
 			State: state, Steps: c.steps, Tool: c.tool, Tokens: c.tokens, Start: c.start, Last: last,
+			Model: model, Asked: asked,
 		})
 	}
 	sort.SliceStable(out, func(i, k int) bool { return out[i].Start > out[k].Start })
@@ -1081,7 +1134,8 @@ var (
 		size int64
 		info tailInfo
 	}{}
-	modelRe = regexp.MustCompile(`^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$`)
+	// [1m]: Claude Code ghi kèm khi bật context 1M — vẫn là model đó.
+	modelRe = regexp.MustCompile(`^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?(?:\[\w+\])?$`)
 )
 
 func prettyModel(m string) string {

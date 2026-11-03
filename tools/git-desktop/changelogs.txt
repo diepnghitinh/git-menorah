@@ -4,7 +4,7 @@ GitMenorah: changelog
 Newest release first.
 
 
-1.0.9 (2026-10-28)
+1.1.0 (2026-10-29)
 ------------------
 
 New
@@ -86,14 +86,14 @@ New
   newer Claude Code versions add a safeguards field to normal turns. Main
   turns now show as Main loop again. Sessions in projects with no router are
   now recorded too, under "No router". Resume open sessions to pick this up.
-- AI Hub can catch subagents. Under Where routers apply, Install hook adds a
-  SubagentStart hook for Explore and general-purpose to
+- AI Hub can catch subagents. Under AI Hub › Proxy & hooks, Install hook
+  adds a SubagentStart hook for Explore and general-purpose to
   ~/.claude/settings.json. Each subagent Claude Code starts, in the app or
-  outside it, is counted in Flow ("subagents caught"), helps the router tell
-  the agent type when a turn lacks it, and general-purpose subagents of a
-  project with a router get one line asking them to stay on their task.
-  Other SubagentStart hooks are left alone; Remove takes out only this one.
-  The hook does nothing while Git Menorah is closed.
+  outside it, is counted in Statistics (Subagents caught), helps the router
+  tell the agent type when a turn lacks it, and general-purpose subagents
+  of a project with a router get one line asking them to stay on their
+  task. Other SubagentStart hooks are left alone; Remove takes out only
+  this one. The hook does nothing while Git Menorah is closed.
 - AI Hub: Main loop picks what the Claude Code conversation you type into
   runs on, in projects with a router. Claude Code's model (the default)
   leaves it as it was. Judge each message sorts each message you send into
@@ -102,6 +102,24 @@ New
   along the router's tasks, hands each task to a subagent and checks what
   comes back. Subagents are judged as usual and run on the model set for
   their task. Statistics shows these turns as "Advisor (advise mode)".
+- AI Hub › Sub agents: name a subagent and pick the Claude model it runs on,
+  per project, or for Claude Code outside the app once settings.json points
+  at Git Menorah. Add sub agent suggests names from the project's
+  .claude/agents, ~/.claude/agents, the subagents seen there in the last 30
+  days and Claude Code's built-in ones, or you type your own. When Claude
+  Code starts a subagent with that name (case does not matter), its turns
+  run on that model without asking the judge, even for Explore and even in
+  a project with no router. Keep the model Claude Code picks leaves the
+  model alone and only records the subagent by name. If Anthropic refuses
+  the model, the turn is sent again as Claude Code sent it. Statistics shows
+  these turns under Sub agents, by name. Works while the Inference Router is
+  on.
+- AI Hub opens on Overview. A Get started card lists the three steps to the
+  first routed turn, each with its button: turn the router on, give a
+  project a router, open a Claude Code session in that project. It hides
+  once all three are done. Below it: the last 7 days (turns, tokens,
+  estimated cost, turns by answering model) and the optional settings, each
+  with its current state.
 - Plugins in the left rail: optional add-ons, each with its own switch and
   options. Vietnamese typing is the first one.
 - Vietnamese typing now works in every text box too: notes, chat, node
@@ -141,8 +159,41 @@ New
   lists the devices connected. Only local network addresses are let in, and
   the page can't start or resume agents. The connection isn't encrypted
   (plain HTTP), so use it on networks you trust.
+- The Sub agent strip on a Claude Code node shows the model each sub
+  agent's latest turn ran on, next to its type. The model is highlighted
+  when it isn't the one Claude Code asked for (the Inference Router or a
+  fallback model sent the turn elsewhere); hover it to see both. Click a
+  sub agent to see what it is doing in a panel beside the node, joined to
+  its row by a line: its prompt, each step with its output, its answer and
+  any files it changed, kept up to date while it runs. The panel has no
+  message box. Click the row again or × to close it. With the node
+  selected, the mouse wheel scrolls the list and the panel instead of
+  moving the canvas.
 
 Changed
+- AI Hub: projects no longer need a router assigned. Every project uses the
+  default router (Software Engineering; change it at the top of AI Hub ›
+  Projects), and you only pick one for a project that needs a different
+  router. Priority is 1. the router, 2. sub agents: set a project (or the
+  default) to "No router — use sub agents" and its named sub agents pick the
+  model. In a project with a router, the router decides; named sub agents
+  apply only to projects with no router. Claude Code outside
+  Git Menorah follows the same default once installed into settings.json.
+- AI Hub has a menu on the left, in the order you set it up and use it:
+  Overview; Set up (Projects, Sub agents, Routers, Providers); Usage
+  (Statistics); Advanced (Main loop & safety, Proxy & hooks). The Inference
+  Router switch and the proxy's status sit at the top of the menu on every
+  page.
+- AI providers moved from the rail's Settings button to AI Hub › Providers.
+  Settings in the rail now opens the Settings dialog (⌘,), which has an AI
+  providers tab pointing to the new place.
+- AI Hub › Projects lists each project with its router and an Open canvas
+  button, plus Claude Code outside Git Menorah. The judge model moved to
+  AI Hub › Routers, and the upstream URL to Proxy & hooks.
+- Statistics: the period and project filters sit above everything they
+  filter, and turns, tokens, estimated cost and subagents caught show as
+  tiles above the Flow chart. While a new period loads, the old numbers
+  stay on screen, dimmed.
 - Vietnamese typing moved from Settings to Plugins › Vietnamese typing.
   Earlier choices are kept. Turn the plugin off and your own keyboard app
   types everywhere as before.
@@ -158,6 +209,10 @@ Changed
 Fixed
 - Vietnamese often failed to type in terminals while GoTiengViet or a
   similar keyboard app was running.
+- Switching to a worktree where a submodule folder (for example libs) is a
+  symlink showed "expected submodule path … not to be a symbolic link"
+  instead of the worktree. Status and diffs now load, without the
+  submodule pointer lines.
 
 
 1.0.8 (2026-10-27)

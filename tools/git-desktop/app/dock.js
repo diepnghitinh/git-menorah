@@ -269,7 +269,7 @@ const AgentDock = {
     if (!u) { this.quota.replaceChildren(); return; }
     if (!u.proxy) {
       kids.push(h('button.dock-q-hint', { type: 'button', title: 'Usage and plan limits are read by the AI Hub proxy. Turn on the Inference Router in AI Hub, then resume the session.',
-        onclick: () => this.app.setView('hub') }, 'Usage: turn on AI Hub'));
+        onclick: () => { AIHub.section = 'overview'; this.app.setView('hub'); } }, 'Usage: turn on AI Hub'));
       this.quota.replaceChildren(...kids);
       return;
     }

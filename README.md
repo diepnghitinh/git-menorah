@@ -6,7 +6,7 @@ GitMenorah is a desktop app for developers who run Claude Code and Codex every d
 
 1. **Git worktrees, made visual.** Create, inspect, merge and clean up worktrees from a UI instead of the command line, so every task gets its own branch and folder.
 2. **Every agent, managed in one place.** Each Claude Code, Codex or shell session is a live node on a canvas. See which agent is running, which is waiting for you and which is done, across all your projects.
-3. **New: the right model for every task.** The [Inference Router](#inference-router) sorts each Claude Code sub-agent task (bug fix, tests, architecture, docs…) and runs it on the Claude model you picked for that kind of work: Opus where quality matters, Haiku where speed and cost matter. A Statistics tab shows where every token and dollar went.
+3. **New: the right model for every task.** The [Inference Router](#inference-router) sorts each Claude Code sub-agent task (bug fix, tests, architecture, docs…) and runs it on the Claude model you picked for that kind of work: Opus where quality matters, Haiku where speed and cost matter. AI Hub › Statistics shows where every token and dollar went.
 
 Put them together: give each agent its own worktree, let agents share context, route their work to the right model, then review and merge it from the same window.
 
@@ -38,7 +38,7 @@ Coding agents are fast. Juggling them is not. Five terminal tabs, three half-fin
 
 Claude Code hands a lot of its work to sub-agents: "fix this failing test", "write the docs for this module", "design the data model". By default every one of them runs on the same model as the main session. That means paying Opus prices for a README, or getting Haiku-level thinking on an architecture decision.
 
-The Inference Router fixes that. Open **AI Hub** in the left rail, turn the router on and give a project a router:
+The Inference Router fixes that. Open **AI Hub** in the left rail and follow **Get started** on its Overview page: turn the router on, then give a project a router under **Projects**:
 
 - **Software Engineering:** bug fixing, code generation, testing, performance, architecture, UX and UI components, code review and security, DevOps, documentation.
 - **AI Engineer:** training and fine-tuning, data pipelines, AI-generated data, LLM apps and agents, prompt engineering, model evaluation, data analysis, AI system design, MLOps.
@@ -48,17 +48,27 @@ Each task has its own Claude model, with sensible defaults (Opus for architectur
 ### How it works
 
 1. Claude Code sessions opened from a project with a router talk to a small proxy on `127.0.0.1` instead of the API directly.
-2. When a sub-agent starts, a small, cheap judge model (Claude Haiku 4.5 by default, or a provider from Settings) reads the task once and picks one of the router's tasks.
+2. When a sub-agent starts, a small, cheap judge model (Claude Haiku 4.5 by default, or a model from **AI Hub › Providers**) reads the task once and picks one of the router's tasks.
 3. The proxy sends that turn to the model set for the task, then forwards it to your real endpoint: `ANTHROPIC_BASE_URL` from `~/.claude/settings.json`, the environment, or `api.anthropic.com`.
-4. Explore agents and side requests pass through untouched. So do the main conversation and safety checks, unless you choose otherwise in AI Hub (**Main loop** below, and **Let the router judge safety checks**). If Anthropic refuses the routed model, the original request is sent again, so a turn never fails because of routing.
+4. Explore agents and side requests pass through untouched. So do the main conversation and safety checks, unless you choose otherwise in **AI Hub › Main loop & safety** (**Main loop** below, and **Let the router judge safety checks**). A subagent you named in **AI Hub › Sub agents**, Explore included, skips the judge and runs on the model you gave it (**Sub agents** below). If Anthropic refuses the routed model, the original request is sent again, so a turn never fails because of routing.
 
 ### Main loop and advise mode
 
-The **Main loop** card picks what the conversation you type into runs on, in projects with a router:
+The **Main loop** card (**AI Hub › Main loop & safety**) picks what the conversation you type into runs on, in projects with a router:
 
 - **Claude Code's model** (default): turns pass through unchanged. Only sub-agents are routed.
 - **Judge each message**: each message you send is judged once, like a sub-agent task, and the turns after it run on the model set for that task.
 - **Advise**: one agent plans and coordinates, sub-agents do the work. The main loop runs on the **advisor model** (Opus 5.5 by default) with one extra instruction: plan the work, split it along the router's tasks, hand each task to a sub-agent and check what comes back. Each sub-agent is then judged as usual and runs on the model set for its task, so a strong model plans while cheaper ones write the tests and docs. Questions that need no work are answered directly. Sessions without the Agent tool pass through unchanged, and if Anthropic refuses the advisor model the turn is resent as Claude Code sent it.
+
+### Sub agents
+
+The judge picks a model from the task text. When you already know which model a subagent should run on, name it in **AI Hub › Sub agents**, per project, or for Claude Code outside GitMenorah once it points at the proxy (**Claude Code outside GitMenorah** below):
+
+- **Add sub agent** suggests names from the project's `.claude/agents`, your `~/.claude/agents`, the subagents seen in that project in the last 30 days and Claude Code's built-in ones (`general-purpose`, `Explore`, `Plan`…). You can also type your own.
+- When Claude Code starts a subagent with that name (case does not matter), its turns run on the Claude model you picked and the judge is not asked. This works for Explore too, and in projects with no router.
+- **Keep the model Claude Code picks** leaves the model alone and only records the subagent by name. **AI Hub › Statistics** shows these turns under **Sub agents**.
+
+Sub agents apply while the Inference Router is on. If Anthropic refuses the model, the turn is sent again as Claude Code sent it.
 
 ### Benefits
 
@@ -68,19 +78,19 @@ The **Main loop** card picks what the conversation you type into runs on, in pro
 | **Better results where it counts** | Architecture, UI and prompt work get the strongest model even when your main session runs on something lighter. |
 | **Faster turns** | Small models answer simple sub-agent tasks quicker, so the whole session moves faster. |
 | **Per-project control** | A backend repo can use Software Engineering, an ML repo AI Engineer, and a side project no router at all. |
-| **See where the money goes** | The **Statistics** tab in AI Hub draws a flow diagram of Claude Code → router → task → model, sized by turns, tokens or estimated cost, for today, 7 or 30 days, per project. |
+| **See where the money goes** | **AI Hub › Statistics** draws a flow diagram of Claude Code → router → task → model, sized by turns, tokens or estimated cost, for today, 7 or 30 days, per project. The Overview page shows the last 7 days at a glance. |
 | **Private by design** | Usage is stored in a local SQLite database in the app's data folder: task, model, tokens, cost and time, never prompt text. One click deletes it. |
 | **Zero lock-in** | Turn the router off and sessions go straight to the API again from the next turn. |
 
 ### Claude Code outside GitMenorah
 
-The router also works for Claude Code in your own terminal or IDE. In AI Hub, under **Claude Code outside Git Menorah**, pick a router and press **Install into settings.json**. GitMenorah points `ANTHROPIC_BASE_URL` in `~/.claude/settings.json` at its proxy and keeps a backup of the original file next to it.
+The router also works for Claude Code in your own terminal or IDE. In **AI Hub › Projects**, under **Claude Code outside Git Menorah**, pick a router and press **Install into settings.json**. GitMenorah points `ANTHROPIC_BASE_URL` in `~/.claude/settings.json` at its proxy and keeps a backup of the original file next to it.
 
 **Restore original** puts the file back exactly as it was. If you edited the file after the install, only the old `ANTHROPIC_BASE_URL` is restored and your other changes stay. While installed, Claude Code needs GitMenorah to be running; the proxy keeps the same address across restarts.
 
 ### Providers
 
-**Settings** lists AI providers: OpenRouter, OpenAI, Google Gemini, DeepSeek, Ollama, any OpenAI-compatible server (vLLM, LM Studio, LiteLLM…) and TypeSafe (judge only). **Add provider** checks the connection before saving. API keys are encrypted with the OS keychain and never shown again.
+Providers are optional: by default the judge and every task run on Claude through Claude Code's own sign-in. **AI Hub › Providers** lists AI providers: OpenRouter, OpenAI, Google Gemini, DeepSeek, Ollama, any OpenAI-compatible server (vLLM, LM Studio, LiteLLM…) and TypeSafe (judge only). **Add provider** checks the connection before saving. API keys are encrypted with the OS keychain and never shown again.
 
 Today a provider can act as the **judge**; in that case the sub-agent's task text is sent to that provider to be sorted. A task can also be given a provider model as its **target**: the choice is saved, but the turn still runs on Claude until protocol translation for other providers ships.
 

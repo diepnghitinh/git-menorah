@@ -6,7 +6,8 @@
 // cỡ PTY. Toạ độ chuột của xterm được đổi về khung chưa scale (unscaleMouse), nên chọn chữ và
 // bấm trong terminal đúng ô ở mọi mức zoom.
 //
-// Cuộn chuột: trên node đang chọn → node tự cuộn (terminal, chat, ghi chú); chỗ khác → pan.
+// Cuộn chuột: trên node đang chọn → node tự cuộn (terminal, chat, ghi chú, danh sách và khung chi
+// tiết sub agent); chỗ khác → pan.
 // ⌘/Ctrl + cuộn (hoặc chụm hai ngón) → zoom quanh con trỏ.
 'use strict';
 
@@ -232,7 +233,7 @@ class Canvas {
         return;
       }
       const nodeEl = e.target.closest?.('.node');
-      if (nodeEl && nodeEl.dataset.id === this.active && !nodeEl.classList.contains('image') && e.target.closest('.node-body')) return;   // node tự cuộn
+      if (nodeEl && nodeEl.dataset.id === this.active && !nodeEl.classList.contains('image') && e.target.closest('.node-body, .sub-list, .sub-card')) return;   // node tự cuộn
       e.preventDefault(); e.stopPropagation();
       this.doc.viewport.x -= e.deltaX; this.doc.viewport.y -= e.deltaY;
       this.applyViewport(); this.saveSoon();
@@ -692,9 +693,10 @@ class TerminalView extends NodeView {
     this.body.append(this.host, this.overlay);
     this.subEl = h('div.subagents', { hidden: true });
     this.body.after(this.subEl);
-    // Thân node đổi cỡ (kéo góc, dải sub agent hiện/ẩn/mở) → xterm tính lại số cột/dòng.
+    // Thân node đổi cỡ (kéo góc, dải sub agent hiện/ẩn/mở) → xterm tính lại số cột/dòng, dây tới
+    // khung chi tiết sub agent chạy theo dòng của nó.
     let raf = 0;
-    this.ro = new ResizeObserver(() => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => this.fit()); });
+    this.ro = new ResizeObserver(() => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { this.fit(); this.placeSub(); }); });
     this.ro.observe(this.body);
 
     this.term = new Terminal({
@@ -875,11 +877,12 @@ class TerminalView extends NodeView {
   }
 
   // Dải sub agent dưới thân node: thu gọn là một dòng đếm, mở ra là danh sách từng sub agent
-  // (loại, mô tả, bước gần nhất, số bước · thời gian · token).
+  // (loại, model, mô tả, bước gần nhất, số bước · thời gian · token). Bấm một dòng → khung chi tiết.
   setSubagents(subs) {
-    const key = JSON.stringify(subs.map((a) => [a.id, a.state, a.steps, a.tool]));
+    const key = JSON.stringify(subs.map((a) => [a.id, a.state, a.steps, a.tool, a.model, a.asked]));
     this.subs = subs;
     this.el.classList.toggle('has-subs', subs.length > 0);
+    if (this.subCard && !subs.some((a) => a.id === this.subCard.id)) this.closeSub();   // agentd đã bỏ sub agent đó
     if (!subs.length) { this.subEl.hidden = true; this.subKey = key; return; }
     this.subEl.hidden = false;
     if (key === this.subKey && !subs.some((a) => a.state === 'running')) return;
@@ -891,21 +894,115 @@ class TerminalView extends NodeView {
     const summary = [running && `${running} running`, done && `${done} done`, stalled && `${stalled} stalled`].filter(Boolean).join(' · ');
     const head = h('button.sub-head', { title: open ? 'Collapse' : 'Show each sub agent', onclick: () => { this.n.subOpen = !open; this.c.saveSoon(); this.subKey = null; this.setSubagents(this.subs); } },
       h(`span.chev${open ? '.open' : ''}`, '›'), h(`span.status-dot${running ? '.running' : ''}`), h('b', 'Sub agent'), h('span.muted', summary));
+    // Có sub agent chạy thì 2 giây vẽ lại một lần — giữ chỗ đang cuộn của danh sách.
+    const top = this.subEl.querySelector('.sub-list')?.scrollTop || 0;
+    const list = open && h('div.sub-list', { onscroll: () => this.placeSub() }, subs.map((a) => this.subRow(a)));
     // replaceChildren gốc đổi null thành chữ "null" — chỉ truyền nút có thật.
-    this.subEl.replaceChildren(...[head, open && h('div.sub-list', subs.map((a) => this.subRow(a)))].filter(Boolean));
+    this.subEl.replaceChildren(...[head, list].filter(Boolean));
+    if (list) list.scrollTop = top;
+    this.renderSubCard();
+    this.placeSub();
   }
 
+  // Bấm khi nhấn xuống chứ không đợi click: danh sách vẽ lại giữa lúc nhấn và thả thì click mất.
   subRow(a) {
+    return h(`div.sub-row.${a.state}${this.subCard?.id === a.id ? '.picked' : ''}`, {
+      dataset: { id: a.id }, title: 'Show what this sub agent is doing (click again to hide)',
+      onpointerdown: (e) => { if (e.button === 0) this.pickSub(a.id); } },
+      this.subDot(a),
+      h('span.sub-tags', h('span.sub-type', a.type), this.subModel(a)),
+      h('span.sub-desc', { title: a.description }, a.description || '—'),
+      h('span.sub-tool', { title: a.tool }, a.state === 'done' ? '' : a.tool),
+      h('span.sub-meta', this.subStats(a)));
+  }
+
+  subDot(a) {
+    return h(`span.status-dot${a.state === 'running' ? '.running' : a.state === 'done' ? '.done' : ''}`,
+      { title: { running: 'Running', done: 'Done', stopped: 'No longer active' }[a.state] });
+  }
+
+  // Model trả lời lượt gần nhất; khác model Claude Code xin (Inference Router của AI Hub, model dự
+  // phòng) thì tô màu, khung chi tiết ghi cả hai.
+  subModel(a, both) {
+    if (!a.model) return null;
+    return h(`span.sub-model${a.asked ? '.routed' : ''}`, {
+      title: a.asked ? `Claude Code asked for ${a.asked}, but ${a.model} answered the latest turn (rerouted by the Inference Router or a fallback model)` : `Latest turn ran on ${a.model}` },
+      a.asked && both ? `${a.asked} → ${a.model}` : a.model);
+  }
+
+  subStats(a) {
     const ms = (a.state === 'running' ? Date.now() : a.last) - a.start;
     const dur = !a.start ? '' : ms < 60e3 ? `${Math.max(1, Math.round(ms / 1000))}s` : `${Math.round(ms / 60e3)} min`;
     const tok = a.tokens ? `${a.tokens >= 1000 ? `${(a.tokens / 1000).toFixed(1)}k` : a.tokens} token` : '';
-    const label = { running: 'Running', done: 'Done', stopped: 'No longer active' }[a.state];
-    return h(`div.sub-row.${a.state}`,
-      h(`span.status-dot${a.state === 'running' ? '.running' : a.state === 'done' ? '.done' : ''}`, { title: label }),
-      h('span.sub-type', a.type),
-      h('span.sub-desc', { title: a.description }, a.description || '—'),
-      h('span.sub-tool', { title: a.tool }, a.state === 'done' ? '' : a.tool),
-      h('span.sub-meta', [`${a.steps} steps`, dur, tok].filter(Boolean).join(' · ')));
+    return [`${a.steps} steps`, dur, tok].filter(Boolean).join(' · ');
+  }
+
+  // Khung chi tiết cạnh node: transcript của sub agent (đọc 1 giây/lần như khung Chat, chỉ xem), dây
+  // nối về dòng của nó. Đặt bên trái nếu màn hình còn chỗ, không thì bên rộng hơn; đầu khung thấp hơn
+  // dòng một chút rồi kéo cho gọn trong màn hình. Khung đứng yên tới khi đóng — chỉ dây chạy theo dòng.
+  pickSub(id) {
+    const same = this.subCard?.id === id;
+    this.closeSub();
+    if (same || !this.subs?.some((a) => a.id === id)) return;
+    const chat = new ChatView(this.n, { source: (offset) => window.menorah.subagentRead({ nodeId: this.n.id, sessionId: this.n.sessionId, agentId: id, offset }) });
+    const head = h('div.sub-card-head'), info = h('div.sub-card-info');
+    const el = h('div.sub-card.left', { style: 'visibility:hidden' }, head, info, h('div.sub-card-body', chat.el));
+    const wire = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    wire.classList.add('sub-wire');
+    wire.innerHTML = '<path/><circle r="3"/><circle r="3"/>';
+    this.subCard = { id, el, head, info, chat, wire };
+    this.subEl.querySelectorAll('.sub-row').forEach((r) => r.classList.toggle('picked', r.dataset.id === id));
+    this.renderSubCard();
+    this.el.append(wire, el);
+
+    const st = this.c.stage.getBoundingClientRect(), r = this.el.getBoundingClientRect(), o = wire.getBoundingClientRect();
+    if (el.getBoundingClientRect().left < st.left && st.right - r.right > r.left - st.left) el.classList.replace('left', 'right');
+    const s = r.width / this.el.offsetWidth || 1;   // zoom canvas: đo trên màn hình, đặt theo toạ độ node
+    const want = (this.subAnchorY() - o.top) / s + 28 - head.offsetHeight / 2;
+    const maxTop = (st.bottom - 60 - o.top) / s - el.offsetHeight, minTop = (st.top + 12 - o.top) / s;
+    el.style.top = `${Math.round(Math.max(minTop, Math.min(maxTop, want)))}px`;
+    el.style.visibility = '';
+    this.placeSub();
+    chat.start(false);
+  }
+
+  closeSub() {
+    const c = this.subCard;
+    if (!c) return;
+    this.subCard = null;
+    c.chat.stop(); c.el.remove(); c.wire.remove();
+    this.subEl.querySelector('.sub-row.picked')?.classList.remove('picked');
+  }
+
+  renderSubCard() {
+    const c = this.subCard, a = c && this.subs.find((x) => x.id === c.id);
+    if (!a) return;
+    c.head.replaceChildren(this.subDot(a), h('b', { title: a.description }, a.description || a.type),
+      h('button.node-btn', { title: 'Close', onclick: () => this.closeSub() }, icon('close')));
+    c.info.replaceChildren(...[h('span.sub-type', a.type), this.subModel(a, true),
+      h('span.sub-meta', { title: a.tool }, [this.subStats(a), a.state === 'running' && a.tool].filter(Boolean).join(' · '))].filter(Boolean));
+    c.chat.setState(a.state === 'running' ? 'running' : 'idle');
+  }
+
+  // Đầu dây phía node: giữa dòng đang chọn (cuộn khuất thì mép danh sách), dải thu gọn thì đầu dải.
+  subAnchorY() {
+    const list = this.subEl.querySelector('.sub-list'), row = list?.querySelector('.sub-row.picked');
+    const b = (row || this.subEl.querySelector('.sub-head') || this.subEl).getBoundingClientRect();
+    if (!row) return b.top + b.height / 2;
+    const l = list.getBoundingClientRect();
+    return Math.max(l.top + 6, Math.min(l.bottom - 6, b.top + b.height / 2));
+  }
+
+  // Dây vẽ như dây nối giữa các node, toạ độ trong node (chưa scale) — từ mép node tới đầu khung.
+  placeSub() {
+    const c = this.subCard;
+    if (!c) return;
+    const r = this.el.getBoundingClientRect(), o = c.wire.getBoundingClientRect(), k = c.el.getBoundingClientRect(), hd = c.head.getBoundingClientRect();
+    const s = r.width / this.el.offsetWidth || 1, left = c.el.classList.contains('left');
+    const at = (x, y) => ({ x: Math.round((x - o.left) / s * 10) / 10, y: Math.round((y - o.top) / s * 10) / 10 });
+    const a = at(left ? r.left : r.right, this.subAnchorY()), b = at(left ? k.right : k.left, hd.top + hd.height / 2);
+    c.wire.querySelector('path').setAttribute('d', this.c.curve(a, b));
+    c.wire.querySelectorAll('circle').forEach((dot, i) => { const p = i ? b : a; dot.setAttribute('cx', p.x); dot.setAttribute('cy', p.y); });
   }
 
   // Tệp kéo/dán vào: chế độ Chat thì thành tệp đính kèm, CLI thì dán đường dẫn vào terminal.
@@ -921,6 +1018,7 @@ class TerminalView extends NodeView {
     this.ro.disconnect();
     this.offVn();
     this.chat?.stop();
+    this.closeSub();
     if (keepSession) window.menorah.ptyDetach(this.n.id); else window.menorah.ptyKill(this.n.id);
     this.term.dispose();
     super.dispose();

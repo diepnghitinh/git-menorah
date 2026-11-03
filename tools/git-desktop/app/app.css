@@ -673,18 +673,37 @@ body.resizing-row #git-frame { pointer-events: none; }
 .sub-head .chev { color: var(--faint); width: 10px; transition: transform .15s; display: inline-block; }
 .sub-head .chev.open { transform: rotate(90deg); }
 .sub-list { overflow: auto; padding: 0 6px 6px; }
-.sub-row { display: grid; grid-template-columns: 8px auto minmax(0, 1fr) minmax(0, 1.2fr) auto; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 6px; }
+.sub-row { display: grid; grid-template-columns: 8px auto minmax(0, 1fr) minmax(0, 1.2fr) auto; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 6px; cursor: pointer; }
 .sub-row:hover { background: var(--hover); }
 .sub-row.done { color: var(--muted); }
-.sub-type { font-weight: 600; font-size: 11px; background: var(--chip); border-radius: 4px; padding: 1px 6px; }
+.sub-type { font-weight: 600; font-size: 11px; background: var(--chip); border-radius: 4px; padding: 1px 6px; white-space: nowrap; flex: none; }
 .sub-desc, .sub-tool { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sub-tool { font-family: var(--mono); font-size: 11px; color: var(--muted); }
 .sub-meta { color: var(--faint); font-size: 11px; white-space: nowrap; }
 .status-dot.done { background: var(--ok); }
 .node.has-subs .node-body { border-radius: 0; }
 .subagents { border-radius: 0 0 var(--radius) var(--radius); }
+.sub-row.picked { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
+.sub-tags { display: flex; align-items: center; gap: 4px; min-width: 0; }
+/* Model: chip viền, cạnh chip loại. routed = model trả lời khác model Claude Code xin. */
+.sub-model { font: 500 10.5px/16px var(--mono); color: var(--muted); border: 1px solid var(--border-strong); border-radius: 4px; padding: 0 5px; white-space: nowrap; flex: none; }
+.sub-model.routed { color: var(--warn); border-color: var(--warn); }
 
-/* ─── AI Hub · Settings ─────────────────────────────────────────────────────
+/* Khung chi tiết một sub agent cạnh node (trái hoặc phải), dây nối về dòng của nó */
+.sub-card { position: absolute; width: 440px; height: 480px; display: flex; flex-direction: column; z-index: 6; overflow: hidden; cursor: default;
+  background: var(--panel); border: 1px solid var(--accent); border-radius: var(--radius); box-shadow: 0 14px 40px rgba(var(--shadow-c), .2); }
+.sub-card.left { right: calc(100% + 56px); }
+.sub-card.right { left: calc(100% + 56px); }
+.sub-card-head { height: 34px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 12px; border-bottom: 1px solid var(--border); }
+.sub-card-head b { flex: 1; min-width: 0; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sub-card-info { flex: none; display: flex; align-items: center; gap: 6px; padding: 6px 12px; border-bottom: 1px solid var(--border); background: var(--sunken); font-size: 12px; min-width: 0; }
+.sub-card-info .sub-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sub-card-body { position: relative; flex: 1; min-height: 0; }
+.sub-wire { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; z-index: 6; }
+.sub-wire path { fill: none; stroke: var(--accent); stroke-width: 2; opacity: .65; }
+.sub-wire circle { fill: var(--accent); }
+
+/* ─── AI Hub ────────────────────────────────────────────────────────────────
    Màu Luồng đi (đã chạy validator dataviz, sáng + tối): Claude xanh, nhà cung cấp cam,
    "Chưa ghi đường đi" xám trung tính — không phải một hạng mục. */
 :root { --flow-claude:#2f6fd6; --flow-prov:#d9752f; --flow-none:#9aa3ae; }
@@ -697,13 +716,39 @@ body.resizing-row #git-frame { pointer-events: none; }
 .hub-page { position: absolute; inset: 0; overflow: auto; scrollbar-gutter: stable; padding: 44px 36px 60px; }
 .hub-page > * { max-width: 1120px; margin-left: auto; margin-right: auto; }
 .hub-head h1 { margin: 0; font-size: 22px; }
-.hub-head p { margin: 4px 0 20px; }
-/* Tab của AI Hub (Router / Statistics): gạch chân, khác hẳn nút chọn bên trong thẻ */
-.hub-pagetabs { display: flex; gap: 4px; margin: -6px 0 20px; border-bottom: 1px solid var(--border); }
-.hub-pagetabs button { position: relative; border: 0; background: none; border-radius: 0; height: 34px; padding: 0 12px; color: var(--muted); font-weight: 500; }
-.hub-pagetabs button:hover { color: var(--text); background: none; }
-.hub-pagetabs button.on { color: var(--text); }
-.hub-pagetabs button.on::after { content: ''; position: absolute; left: 8px; right: 8px; bottom: -1px; height: 2px; border-radius: 2px; background: var(--accent); }
+.hub-head p { margin: 4px 0 20px; max-width: 760px; }
+.hub-head.row { display: flex; gap: 20px; align-items: flex-start; justify-content: space-between; }
+.hub-head.row > button { flex: none; margin-top: 2px; }
+/* AI Hub: menu trái theo hành trình (Overview · Set up · Usage · Advanced) + trang của mục đang mở.
+   Trang Plugins vẫn dùng .hub-page trần (không có .hub-shell). */
+.hub-shell { position: absolute; inset: 0; display: flex; }
+.hub-shell > .hub-page { position: relative; inset: auto; flex: 1; min-width: 0; }
+.hub-shell > .hub-page > * { max-width: 1040px; margin-left: 0; }
+.hub-nav { flex: none; width: 232px; display: flex; flex-direction: column; gap: 14px; padding: 40px 12px 20px; overflow: auto;
+  background: var(--panel); border-right: 1px solid var(--border); }
+.hub-nav-title { padding: 0 10px; font-size: 17px; font-weight: 700; }
+/* Tên và công tắc một hàng, trạng thái chạy hết bề ngang thẻ ở hàng dưới */
+.hub-switch.hub-power { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; padding: 10px 12px;
+  white-space: normal; font-size: 12.5px; border: 1px solid var(--border); border-radius: 10px; background: var(--sunken); }
+.hub-power > .hub-slider { grid-area: 1 / 2; }
+.hub-power-st { grid-column: 1 / -1; display: flex; align-items: flex-start; gap: 6px; font-size: 12px; color: var(--muted); }
+.hub-power-st i { flex: none; width: 7px; height: 7px; margin-top: 4px; border-radius: 50%; background: var(--faint); }
+.hub-power-st.ok { color: var(--ok); }
+.hub-power-st.bad { color: var(--danger); }
+.hub-power-st.ok i, .hub-power-st.bad i { background: currentColor; }
+.hub-nav-group { display: flex; flex-direction: column; gap: 2px; }
+.hub-nav-label { padding: 4px 10px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--faint); }
+.hub-nav-item { justify-content: flex-start; gap: 10px; width: 100%; height: 34px; border-color: transparent; background: transparent; color: var(--muted); font-weight: 500; }
+.hub-nav-item:hover { background: var(--hover); color: var(--text); }
+.hub-nav-item.on { background: var(--accent-soft); color: var(--accent); }
+.hub-nav-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.hub-nav-item > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+.hub-nav-item small { font-size: 11.5px; font-weight: 400; color: var(--faint); }
+.hub-nav-item.on small { color: inherit; }
+@media (max-width: 1100px) {
+  .hub-nav { width: 204px; }
+  .hub-shell > .hub-page { padding: 36px 24px 48px; }
+}
 .hub-card { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 20px 22px; margin-bottom: 18px; }
 .hub-card-head h2 { margin: 0; font-size: 16px; }
 .hub-card-head p { margin: 4px 0 14px; font-size: 13px; max-width: 760px; }
@@ -729,6 +774,7 @@ body.resizing-row #git-frame { pointer-events: none; }
 .plugin-opts label.check input { width: auto; margin: 2px 0 0; flex: none; }
 .plugin-status { margin: 14px 0 0 54px; padding: 8px 12px; border-radius: 8px; background: var(--sunken); color: var(--muted); font-size: 12.5px; }
 .hub-card-head.row { display: flex; gap: 20px; align-items: flex-start; justify-content: space-between; }
+.hub-card-head.row > .hub-badge { flex: none; margin-top: 3px; }
 .hub-warn { background: var(--warn-soft); color: var(--warn); border-radius: 10px; padding: 10px 14px; margin-bottom: 14px; font-size: 13px; }
 .hub-badge { display: inline-flex; align-items: center; gap: 5px; margin-left: 8px; padding: 1px 8px; border-radius: 999px; background: var(--chip);
   color: var(--muted); font-size: 11.5px; font-weight: 500; vertical-align: 1px; }
@@ -738,23 +784,22 @@ body.resizing-row #git-frame { pointer-events: none; }
 .hub-bad { color: var(--danger); font-size: 12.5px; }
 .hub-badge.on { background: var(--ok-soft); color: var(--ok); }
 /* Gán router theo project */
-.proj-map { border: 1px solid var(--border); border-radius: 10px; margin: 0 0 16px; overflow: hidden; }
+.proj-map { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
 .proj-map.off .proj-row { opacity: .6; }
-.proj-map-head { display: flex; align-items: baseline; gap: 10px; padding: 8px 12px; background: var(--chip); font-size: 12.5px; }
-.proj-map-head > span { font-weight: 600; }
+.proj-map > :first-child { border-top: 0; }
+.proj-open { flex: none; }
 .proj-row { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-top: 1px solid var(--border); }
 .proj-row.on { box-shadow: inset 3px 0 0 var(--ok); }
 .proj-info { flex: 1; min-width: 0; }
 .proj-name { font-size: 13px; font-weight: 500; }
 .proj-info .mono { font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .proj-row select { flex: none; width: 210px; }
+.proj-default { flex: none; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; }
+.proj-default > span { font-weight: 600; }
+.proj-default select { width: 210px; }
 .proj-empty { padding: 12px; font-size: 12.5px; border-top: 1px solid var(--border); }
-#flow-project { height: 26px; font-size: 12px; max-width: 220px; }
-/* Claude Code ngoài app: ~/.claude/settings.json → proxy */
-.hub-badge.cc-only { background: var(--accent-soft); color: var(--accent); }
-.cc-box { border: 1px solid var(--border); border-radius: 10px; margin: 0 0 16px; overflow: hidden; }
-.cc-box.on { border-color: var(--ok); }
-.cc-body { display: flex; flex-direction: column; gap: 10px; padding: 10px 12px 12px; border-top: 1px solid var(--border); font-size: 12.5px; }
+/* Claude Code ngoài app (~/.claude/settings.json → proxy) và hook SubagentStart */
+.cc-body { display: flex; flex-direction: column; gap: 10px; font-size: 12.5px; }
 .cc-body p, .cc-body .hub-warn { margin: 0; }
 .cc-facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; font-size: 12px; }
 .cc-facts > span:nth-child(odd) { color: var(--muted); }
@@ -770,6 +815,10 @@ body.resizing-row #git-frame { pointer-events: none; }
 .hub-grid label > span, .prov-form label > span { font-weight: 600; }
 .hub-grid small { font-size: 11.5px; }
 .hub-grid label.wide { grid-column: 1 / -1; }
+.hub-grid.narrow { max-width: 640px; }
+.proxy-facts { margin-bottom: 16px; font-size: 12.5px; }
+button.link { display: inline; height: auto; padding: 0; border: 0; border-radius: 0; background: none; color: var(--accent); font-size: inherit; vertical-align: baseline; }
+button.link:hover { background: none; text-decoration: underline; }
 .hub-inline { display: flex; gap: 6px; }
 .hub-inline > input { flex: 1; min-width: 0; }
 .hub-inline > select { flex: none; max-width: 55%; }
@@ -777,11 +826,80 @@ body.resizing-row #git-frame { pointer-events: none; }
 /* Công tắc */
 .hub-switch { display: inline-flex; align-items: center; gap: 10px; cursor: pointer; white-space: nowrap; flex: none; }
 .hub-switch input { position: absolute; opacity: 0; pointer-events: none; }
-.hub-slider { width: 38px; height: 22px; border-radius: 11px; background: var(--border-strong); position: relative; transition: background .15s; }
+.hub-slider { flex: none; width: 38px; height: 22px; border-radius: 11px; background: var(--border-strong); position: relative; transition: background .15s; }
 .hub-slider::after { content: ''; position: absolute; left: 3px; top: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .15s; }
 .hub-switch input:checked + .hub-slider { background: var(--ok); }
 .hub-switch input:checked + .hub-slider::after { transform: translateX(16px); }
 .hub-switch input:focus-visible + .hub-slider { box-shadow: 0 0 0 3px var(--accent-soft); }
+
+/* Nhắc "router đang tắt" ở đầu trang */
+.hub-note { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; padding: 10px 14px; border: 1px solid var(--border); border-radius: 10px;
+  background: var(--sunken); color: var(--muted); font-size: 13px; }
+.hub-note > span { flex: 1; min-width: 0; }
+.hub-note > button { flex: none; }
+
+/* Overview · Get started: ba bước, bước kế tiếp có nút chính */
+.start-progress { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; margin-top: 2px; font-size: 12.5px; color: var(--muted); }
+.start-meter { display: block; width: 140px; height: 6px; border-radius: 3px; background: var(--accent-soft); overflow: hidden; }
+.start-meter i { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
+.start-steps { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.start-step { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-top: 1px solid var(--line); }
+.start-step:first-child { border-top: 0; }
+.start-mark { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; border: 1.5px solid var(--border-strong);
+  font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.start-mark .i { width: 14px; height: 14px; stroke-width: 2.4; }
+.start-step.next .start-mark { border-color: var(--accent); color: var(--accent); }
+.start-step.done .start-mark { border-color: var(--ok); background: var(--ok); color: var(--panel); }
+.start-step.bad .start-mark { border-color: var(--danger); color: var(--danger); }
+.start-body { flex: 1; min-width: 0; }
+.start-body b { font-size: 13.5px; font-weight: 600; }
+.start-body p { margin: 2px 0 0; font-size: 12.5px; }
+.start-step.done .start-body b { color: var(--muted); font-weight: 500; }
+.start-step.bad .start-body p { color: var(--danger); }
+.start-step > button { flex: none; }
+
+/* Overview · 7 ngày gần nhất: ô số liệu + lượt theo model (thanh ngang một màu, số ở đầu thanh) */
+.ov-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 4px 0 10px; }
+.ov-title h2 { margin: 0; font-size: 16px; }
+.ov-title > span { font-size: 12.5px; }
+.ov-link { color: var(--accent); font-weight: 500; }
+.ov-link .rt-chev { color: inherit; }
+.ov-empty { font-size: 13px; }
+.hub-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-bottom: 18px; }
+/* Bốn ô mà cửa sổ hẹp không đủ một hàng: 2 × 2 thay vì 3 + 1 */
+@media (max-width: 943px) { .hub-kpis:has(> :nth-child(4)) { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.kpi { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 14px 16px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; }
+.kpi > span { font-size: 12.5px; color: var(--muted); }
+.kpi > b { font-size: 22px; font-weight: 600; line-height: 1.3; }
+.kpi > small { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ov-models .hub-card-head h2 { margin-bottom: 10px; }
+.bar-row { display: grid; grid-template-columns: minmax(140px, 30%) minmax(0, 1fr) 84px; gap: 16px; align-items: center; padding: 6px 0; font-size: 12.5px; }
+.bar-th { padding-top: 0; font-size: 12px; font-weight: 600; color: var(--muted); }
+.bar-th > :last-child, .bar-cost { text-align: right; }
+.bar-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar-track { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.bar { flex: none; display: block; width: calc((100% - 64px) * var(--w)); min-width: 2px; height: 8px; border-radius: 0 4px 4px 0; background: var(--flow-claude); }
+.bar.prov { background: var(--flow-prov); }
+.bar.none { background: var(--flow-none); }
+.bar-track b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.bar-cost { color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* Overview · Go further: phần tùy chọn, mỗi dòng kèm trạng thái hiện tại */
+.ov-more { margin-top: 8px; }
+.more-list { display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
+.more-row { display: flex; align-items: center; gap: 14px; width: 100%; height: auto; padding: 12px 16px; border: 0; border-top: 1px solid var(--line); border-radius: 0;
+  background: transparent; text-align: left; white-space: normal; }
+.more-row:first-child { border-top: 0; }
+.more-row:hover { background: var(--hover); }
+.more-row:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--accent); }
+.more-row .pv-ico { width: 34px; height: 34px; border-radius: 8px; }
+.more-row .pv-ico .i { width: 18px; height: 18px; }
+.more-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.more-body b { font-size: 13.5px; font-weight: 600; }
+.more-body span { font-size: 12.5px; }
+.more-state { flex: none; font-size: 12.5px; }
+.more-state code { font-size: 12px; color: var(--text); }
+.more-state .pv-pill { margin-top: 0; }
 
 /* Bảng task */
 .task-table { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
@@ -798,7 +916,6 @@ body.resizing-row #git-frame { pointer-events: none; }
 .icon-btn span { display: contents; }
 
 /* AI Hub · danh sách router (thẻ) + trang chi tiết */
-.rt-section { margin-bottom: 18px; }
 .rt-list { display: flex; flex-direction: column; gap: 12px; }
 .rt-item { display: flex; align-items: flex-start; gap: 14px; padding: 16px 18px; background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
   box-shadow: 0 1px 2px rgba(15,19,24,.04); cursor: pointer; transition: border-color .12s, box-shadow .12s; }
@@ -815,7 +932,7 @@ body.resizing-row #git-frame { pointer-events: none; }
 .rt-chev { flex: none; align-self: center; color: var(--faint); }
 .rt-chev .i, .rt-back .i { width: 16px; height: 16px; transform: rotate(-90deg); }
 .rt-back .i { transform: rotate(90deg); }
-.rt-note { display: flex; gap: 12px; margin-top: 18px; padding: 14px 18px; background: var(--sunken); border: 1px solid var(--border); border-radius: 12px; }
+.rt-note { display: flex; gap: 12px; margin: 18px 0; padding: 14px 18px; background: var(--sunken); border: 1px solid var(--border); border-radius: 12px; }
 .rt-note > .i { margin-top: 2px; color: var(--muted); }
 .rt-note b { font-size: 13.5px; font-weight: 600; }
 .rt-note p { margin: 4px 0 0; font-size: 13px; color: var(--muted); max-width: 900px; }
@@ -824,13 +941,8 @@ body.resizing-row #git-frame { pointer-events: none; }
 .rt-crumb > span:last-child { font-weight: 600; }
 .rt-dhead { display: flex; gap: 14px; margin-bottom: 16px; }
 
-/* Nhà cung cấp */
-/* Settings · nhà cung cấp: lưới thẻ + hộp thêm */
-.pv-section { margin-top: 8px; }
-.pv-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 14px; }
-.pv-head h2 { margin: 0 0 4px; font-size: 16px; }
-.pv-head p { margin: 0; font-size: 12.5px; }
-.pv-head button, .pv-empty button { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+/* AI Hub · Providers: lưới thẻ nhà cung cấp + hộp thêm */
+.pv-empty button { display: inline-flex; align-items: center; gap: 6px; flex: none; }
 .pv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 16px; }
 .pv-card { display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--border); border-radius: 14px; overflow: hidden;
   box-shadow: 0 1px 2px rgba(15,19,24,.04); }
@@ -889,13 +1001,16 @@ body.resizing-row #git-frame { pointer-events: none; }
 .pv-keybox input { padding-right: 36px; }
 .pv-eye { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); }
 
-/* Luồng đi */
+/* Statistics: một hàng bộ lọc ở trên, áp cho cả ô số liệu lẫn Luồng đi; tải lại thì làm mờ chứ không xóa */
 .hub-tabs { display: inline-flex; padding: 2px; border-radius: 9px; background: var(--chip); flex: none; }
 .hub-tabs button { border: 0; background: transparent; height: 26px; color: var(--muted); }
 .hub-tabs button.on { background: var(--panel); color: var(--text); box-shadow: 0 1px 2px rgba(var(--shadow-c), .12); }
-.hub-tabs.small button { font-size: 12px; height: 24px; }
-.flow-bar { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; font-size: 12.5px; }
-.flow-bar .grow { flex: 1; }
+.stat-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-bottom: 16px; font-size: 12.5px; }
+/* Ô chọn project co lại khi cửa sổ hẹp; Reload và Delete data đi cùng nhau ở bên phải */
+#flow-project { height: 30px; font-size: 12.5px; flex: 1 1 110px; min-width: 0; max-width: 260px; }
+.stat-actions { display: flex; gap: 10px; margin-left: auto; }
+#stat-body { transition: opacity .15s; }
+#stat-body.busy { opacity: .55; }
 .flow-chart { overflow-x: auto; min-height: 420px; }
 .flow-empty { padding: 40px 0; text-align: center; color: var(--muted); font-size: 13px; }
 .flow-svg { display: block; }
@@ -917,3 +1032,9 @@ body.resizing-row #git-frame { pointer-events: none; }
 .sw.claude { background: var(--flow-claude); } .sw.prov { background: var(--flow-prov); } .sw.none { background: var(--flow-none); }
 .flow-tip { position: fixed; z-index: 200; pointer-events: none; background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
   padding: 6px 10px; font-size: 12.5px; box-shadow: 0 6px 20px rgba(var(--shadow-c), .16); }
+/* Sub agents: chọn project + nút thêm ở đầu thẻ; mỗi dòng một tên sub agent với ô chọn model */
+.sa-tools { flex: none; display: flex; align-items: center; gap: 8px; }
+.sa-tools select { width: 220px; }
+.sa-row .proj-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sa-row select { width: 260px; }
+.dialog .help.bad { color: var(--danger); }

@@ -1,65 +1,100 @@
-// AI Hub (Inference Router + báo cáo Luồng đi) và Settings (nhà cung cấp AI). Trạng thái nằm ở
-// tiến trình chính (workspace/ai-hub.cjs); trang này chỉ vẽ và gửi thay đổi. Khóa API đi một chiều:
-// gõ vào → main mã hóa bằng Keychain, trang chỉ thấy "đã lưu …abcd".
+// AI Hub: Inference Router, nhà cung cấp AI và báo cáo Luồng đi, chia theo menu trái (HUB_NAV). Trạng
+// thái nằm ở tiến trình chính (workspace/ai-hub.cjs); trang này chỉ vẽ và gửi thay đổi. Khóa API đi
+// một chiều: gõ vào → main mã hóa bằng Keychain, trang chỉ thấy "đã lưu …abcd".
 'use strict';
 
 const HUB_TASK_LABEL = {
   main: 'Main loop', advisor: 'Advisor (advise mode)', small: 'Side request', explore: 'Explore (read many files)', safety: 'Safety check',
   judge: 'Router judging', unmatched: 'No task matched', unclassified: 'Unclassified', subagent: 'Subagent',
 };
-const HUB_ROUTER_LABEL = { tasks: 'Task table', se: 'Software Engineering', ai: 'AI Engineer', direct: 'No router' };
+const HUB_ROUTER_LABEL = { tasks: 'Task table', se: 'Software Engineering', ai: 'AI Engineer', direct: 'No router', agents: 'Sub agents' };
 const NOT_RECORDED = 'Route not recorded';
 const OUTSIDE = 'outside';   // project của lượt từ Claude Code ngoài app (qua ~/.claude/settings.json)
+const HUB_NO_ROUTER = 'none';   // project chọn "không router": chuyển sang cấu hình sub agent
 const fmtInt = (n) => Math.round(n || 0).toLocaleString('en-US');
 const fmtPct = (x) => `${(x * 100).toLocaleString('en-US', { maximumFractionDigits: 1 })}%`;
 const fmtUsd = (x) => `$${(x || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: x && x < 1 ? 4 : 2 })}`;
 const fmtTok = (n) => (n >= 1e6 ? `${(n / 1e6).toLocaleString('en-US', { maximumFractionDigits: 1 })}M` : n >= 1e4 ? `${(n / 1e3).toLocaleString('en-US', { maximumFractionDigits: 0 })}K` : fmtInt(n));
 
+// Menu trái: Overview, rồi các mục theo hành trình — dựng (Set up), xem số liệu (Usage), tinh chỉnh (Advanced).
+const HUB_NAV = [
+  [null, [['overview', 'Overview', 'grid']]],
+  ['Set up', [['projects', 'Projects', 'folder'], ['agents', 'Sub agents', 'user'], ['routers', 'Routers', 'route'], ['providers', 'Providers', 'cloud']]],
+  ['Usage', [['stats', 'Statistics', 'chart']]],
+  ['Advanced', [['behavior', 'Main loop & safety', 'sliders'], ['proxy', 'Proxy & hooks', 'plug']]],
+];
+const HUB_SECTIONS = new Set(HUB_NAV.flatMap(([, items]) => items.map(([id]) => id)));
+const HUB_MAIN_LABEL = { off: 'Claude Code\'s model', judge: 'Judge each message', advise: 'Advise' };
+
 const AIHub = {
   st: null,
   metric: 'n',
-  routerOpen: null,     // router đang mở trang chi tiết trong tab Router (null = danh sách)
+  section: 'overview',  // mục đang mở ở menu trái (HUB_NAV)
+  routerOpen: null,     // router đang mở trang chi tiết trong mục Routers (null = danh sách)
+  agentsProject: null,  // project đang xem ở mục Sub agents ('outside' = Claude Code ngoài app)
   days: 7,
   project: '',          // lọc Luồng đi: '' = mọi project, '-' = lượt chưa ghi project, 'outside' = Claude Code ngoài app
   report: null,
-  tab: 'router',        // tab của AI Hub: 'router' | 'stats'
-  scroll: {},           // vị trí cuộn theo trang (hub:router / hub:stats / settings): view bị ẩn (display:none) thì mất scrollTop
+  reportSeq: 0,         // lần tải báo cáo mới nhất: bấm lọc liên tục thì kết quả cũ về sau bị bỏ
+  glance: null,         // số liệu 7 ngày cho Overview; ever = usage.db đã từng có lượt nào
+  scroll: {},           // vị trí cuộn theo trang (overview / routers:se / stats…): view bị ẩn (display:none) thì mất scrollTop
   trial: { router: null, text: '', out: '' },   // ô "Try the judge" giữ nguyên qua các lần vẽ lại
 
-  async show(view) {
+  async show() {
     // Trang cũ hiện lại ngay ở chỗ đang đọc, trong lúc chờ trạng thái mới để vẽ lại.
-    const old = $(`#view-${view} .hub-page`);
-    if (old) old.scrollTop = this.scroll[this.scrollKey(view)] || 0;
+    const old = $('#view-hub .hub-page');
+    if (old) old.scrollTop = this.scroll[this.scrollKey()] || 0;
     try { this.st = await window.menorah.hub(); } catch (e) { toast(errText(e)); return; }
-    if (view === 'settings') this.renderSettings();
-    else this.renderHub();
+    if (this.section === 'overview') await this.loadGlance();
+    this.render();
   },
-  scrollKey(view) {
-    if (view !== 'hub') return view;
-    return this.tab === 'router' && this.routerOpen ? `hub:router:${this.routerOpen}` : `hub:${this.tab}`;
+  scrollKey() {
+    return this.section === 'routers' && this.routerOpen ? `routers:${this.routerOpen}` : this.section;
   },
 
-  // Đổi tab AI Hub (Router / Statistics); tab Statistics tải lại báo cáo mỗi lần mở.
-  openTab(tab) {
-    this.tab = tab === 'stats' ? 'stats' : 'router';
-    this.renderHub();
+  // Mở một mục của menu trái (Routers về danh sách). Overview tải số liệu trước khi vẽ, để thẻ
+  // "Get started" không hiện lên rồi biến mất.
+  async go(section) {
+    this.section = HUB_SECTIONS.has(section) ? section : 'overview';
+    if (this.section === 'routers') this.routerOpen = null;
+    if (this.section === 'overview') await this.loadGlance();
+    this.render();
   },
   // Mở trang chi tiết một router (null = về danh sách).
   openRouter(id) {
     this.routerOpen = id;
-    this.renderHub();
+    this.render();
   },
 
   async save(fn) {
     try { this.st = await fn(); return true; } catch (e) { toast(errText(e)); return false; }
   },
 
-  // Gắn trang vào view và trả lại vị trí cuộn đã nhớ. `fill` vẽ phần cần đo (biểu đồ) trước khi cuộn,
-  // nếu không trang còn ngắn và scrollTop bị kẹp về gần đầu.
-  mount(view, page, fill) {
-    const key = this.scrollKey(view);
+  // Vẽ lại menu trái + trang của mục đang mở. Statistics tải lại báo cáo mỗi lần vẽ.
+  render() {
+    const open = this.section === 'routers' && this.st.routers.find((x) => x.id === this.routerOpen);
+    if (!open) this.routerOpen = null;
+    const stats = this.section === 'stats';
+    const pages = {
+      overview: () => this.overviewPage(),
+      projects: () => this.projectsPage(),
+      agents: () => this.agentsPage(),
+      routers: () => (open ? this.routerDetail(open) : this.routersPage()),
+      providers: () => this.providersPage(),
+      stats: () => this.statsPage(),
+      behavior: () => this.behaviorPage(),
+      proxy: () => this.proxyPage(),
+    };
+    this.mount(h('div.hub-page', pages[this.section]()), () => { if (stats && this.report) this.drawFlow(); });
+    if (stats) this.loadReport();
+  },
+
+  // Gắn khung (menu trái + trang) vào view và trả lại vị trí cuộn đã nhớ. `fill` vẽ phần cần đo (biểu đồ)
+  // trước khi cuộn, nếu không trang còn ngắn và scrollTop bị kẹp về gần đầu.
+  mount(page, fill) {
+    const key = this.scrollKey();
     page.addEventListener('scroll', () => { this.scroll[key] = page.scrollTop; });
-    $(`#view-${view}`).replaceChildren(page);
+    $('#view-hub').replaceChildren(h('div.hub-shell', this.nav(), page));
     fill?.();
     page.scrollTop = this.scroll[key] || 0;
   },
@@ -69,26 +104,422 @@ const AIHub = {
     for (const b of btn.parentElement.children) b.classList.toggle('on', b === btn);
   },
 
-  // ─── Settings: nhà cung cấp ────────────────────────────────────────────
-  // Danh sách thẻ cho nhà cung cấp đã thêm; "Add provider" mở hộp chọn loại. Mỗi loại thêm được một lần.
-  renderSettings() {
+  // ─── Menu trái ─────────────────────────────────────────────────────────
+  // Đầu menu là công tắc tổng của Inference Router: ở mục nào cũng thấy và bật / tắt được.
+  nav() {
+    const meta = this.navMeta();
+    return h('nav.hub-nav', { 'aria-label': 'AI Hub' },
+      h('div.hub-nav-title', 'AI Hub'),
+      this.powerSwitch(),
+      HUB_NAV.map(([group, items]) => h('div.hub-nav-group',
+        group && h('div.hub-nav-label', group),
+        items.map(([id, label, ico]) => h(id === this.section ? 'button.hub-nav-item.on' : 'button.hub-nav-item',
+          { 'aria-current': id === this.section ? 'page' : null, onclick: () => this.go(id) },
+          icon(ico), h('span', label), meta[id] && h('small', meta[id]))))));
+  },
+
+  // Chữ nhỏ bên phải mục menu: số project đã có router / tổng, số sub agent đã đặt tên, số nhà cung cấp đã thêm.
+  navMeta() {
+    const added = this.st.providers.filter((p) => p.added).length;
+    const named = this.agentCount();
+    return {
+      projects: this.st.projects.length ? `${this.routedProjects().length}/${this.st.projects.length}` : '',
+      agents: named ? String(named) : '',
+      providers: added ? String(added) : 'Optional',
+    };
+  },
+
+  powerSwitch() {
+    const r = this.st.router, px = this.st.proxy;
+    const sw = h('input', { type: 'checkbox', checked: r.enabled, onchange: () => this.setEnabled(sw.checked, sw) });
+    const status = !r.enabled ? h('span.hub-power-st', h('i'), 'Off')
+      : px.running ? h('span.hub-power-st.ok', h('i'), `Running on port ${px.port}`)
+      : h('span.hub-power-st.bad', { title: px.error || 'not started' }, h('i'), 'Proxy not running');
+    return h('label.hub-switch.hub-power', { title: r.enabled ? 'Turn the Inference Router off' : 'Turn the Inference Router on' },
+      h('b', 'Inference Router'), status, sw, h('span.hub-slider'));
+  },
+
+  async setEnabled(on, sw) {
+    if (await this.save(() => window.menorah.hubRouterSave({ enabled: on }))) {
+      toast(on ? 'Router on — Claude Code sessions opened (or reopened) from now on go through it' : 'Router off — every session calls the API directly');
+      this.render();
+    } else if (sw) sw.checked = !on;
+  },
+
+  // Đầu trang: tiêu đề + một câu nói trang để làm gì; `extra` (nút) nằm bên phải.
+  pageHead(title, desc, extra) {
+    return h(extra ? 'header.hub-head.row' : 'header.hub-head', h('div', h('h1', title), h('p.muted', desc)), extra);
+  },
+
+  // Router đang tắt: nhắc ở đầu trang, kèm nút bật.
+  offNote(text) {
+    if (this.st.router.enabled) return null;
+    return h('div.hub-note', icon('info'), h('span', text), h('button', { onclick: () => this.setEnabled(true) }, 'Turn on'));
+  },
+
+  // Router thật sự áp dụng cho project (cả OUTSIDE): gán riêng, 'none' = không router (dùng sub agent),
+  // chưa gán = router mặc định. Trả về router hoặc null.
+  routerFor(pid) {
+    const r = this.st.router;
+    const pick = pid === OUTSIDE ? r.global : r.projects?.[pid];
+    const id = pick === HUB_NO_ROUTER ? null : pick || r.default;
+    return this.st.routers.find((x) => x.id === id) || null;
+  },
+  defaultRouterName() { return this.st.routers.find((x) => x.id === this.st.router.default)?.name || null; },
+
+  // Project đang dùng một router (gán riêng hoặc theo mặc định).
+  routedProjects() {
+    return this.st.projects.filter((p) => this.routerFor(p.id));
+  },
+
+  // ─── Overview ──────────────────────────────────────────────────────────
+  // Trang đầu: các bước dựng còn thiếu (ẩn khi đủ cả ba), số liệu 7 ngày, rồi các phần tùy chọn kèm trạng thái.
+  overviewPage() {
+    const steps = this.setupSteps();
+    return [
+      this.pageHead('Overview', 'Inference Router for Claude Code: it sends each subagent task to the right model, and shows where turns, tokens and cost go. Codex, Gemini CLI, shells and other agents are never routed.'),
+      steps.some((s) => !s.done) && this.startCard(steps),
+      this.glanceSection(),
+      this.moreCard(),
+    ];
+  },
+
+  // Ba bước tới lượt đầu tiên đi qua router. Bước 3 xong khi usage.db đã có lượt nào đó.
+  setupSteps() {
+    const r = this.st.router, px = this.st.proxy;
+    const routed = this.routedProjects();
+    const outside = !!r.global && this.st.claudeConfig.installed;
+    const first = routed[0];
+    return [
+      {
+        done: r.enabled && px.running, bad: r.enabled && !px.running,
+        title: 'Turn on the Inference Router',
+        text: r.enabled && !px.running ? `The local proxy is not running: ${px.error || 'not started'}.`
+          : 'Claude Code sessions of your projects then call the API through a local proxy. Every project uses the default router unless you pick another one.',
+        act: !r.enabled && ['Turn on', () => this.setEnabled(true)],
+      },
+      {
+        done: routed.length > 0 || outside,
+        title: 'Pick a router',
+        text: routed.length ? `${routed.map((p) => p.name).join(', ')} ${routed.length > 1 ? 'use' : 'uses'} a router.`
+          : outside ? 'Claude Code outside Git Menorah uses a router.'
+          : 'No project uses a router. Pick a default router under Projects; projects without one use their sub agents.',
+        act: ['Projects', () => this.go('projects')],
+      },
+      {
+        done: !!this.glance?.ever,
+        title: 'Open a Claude Code session in that project',
+        text: 'Sessions opened before the first assignment must be reopened. Turns show up here once they go through the router.',
+        act: first && ['Open canvas', () => this.openCanvas(first), `Open the canvas of ${first.name}`],
+      },
+    ];
+  },
+
+  startCard(steps) {
+    const next = steps.findIndex((s) => !s.done);
+    const done = steps.filter((s) => s.done).length;
+    return h('section.hub-card.start-card',
+      h('div.hub-card-head.row',
+        h('div', h('h2', 'Get started'), h('p.muted', 'Three steps until the first Claude Code turn goes through the router.')),
+        h('div.start-progress', h('span', `${done} of ${steps.length} done`),
+          h('span.start-meter', { role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': String(steps.length), 'aria-valuenow': String(done) },
+            h('i', { style: `width:${(done / steps.length) * 100}%` })))),
+      h('ol.start-steps', steps.map((s, i) => h(`li.start-step${s.done ? '.done' : i === next ? '.next' : ''}${s.bad ? '.bad' : ''}`,
+        h('span.start-mark', s.done ? icon('check') : String(i + 1)),
+        h('div.start-body', h('b', s.title), h('p.muted', s.text)),
+        !s.done && s.act && h(i === next ? 'button.primary' : 'button', { title: s.act[2] || null, onclick: s.act[1] }, s.act[0])))),
+    );
+  },
+
+  // Mở canvas của project để bắt đầu một phiên Claude Code.
+  async openCanvas(p) {
+    if (await app.openProject(p.id)) app.setView('canvas');
+  },
+
+  // Số liệu cho Overview: 7 ngày gần nhất; 7 ngày trống thì hỏi thêm toàn bộ để biết bước 3 xong chưa.
+  async loadGlance() {
+    try {
+      const g = await window.menorah.hubReport(7, '');
+      g.ever = g.total?.n > 0 || (await window.menorah.hubReport(0, '')).total?.n > 0;
+      this.glance = g;
+    } catch (e) { this.glance = { error: errText(e) }; }
+  },
+
+  // 7 ngày gần nhất: ẩn khi chưa từng có lượt nào — thẻ Get started đã nói cần làm gì.
+  glanceSection() {
+    const g = this.glance;
+    if (g?.error) return h('div.hub-warn', `Usage data is unavailable: ${g.error}`);
+    if (!g?.ever) return null;
+    return h('section.ov-glance',
+      h('div.ov-title', h('h2', 'Last 7 days'),
+        h('button.ghost.ov-link', { onclick: () => { this.days = 7; this.project = ''; this.go('stats'); } }, 'Open Statistics', h('span.rt-chev', icon('chev')))),
+      g.total?.n ? [this.kpis(g), this.byModel(g.flows)]
+        : h('div.hub-card.ov-empty.muted', 'No turns in the last 7 days. Open a Claude Code session in a project with a router to record more.'),
+    );
+  },
+
+  // Ô số liệu: lượt, token, chi phí ước tính; Statistics thêm số subagent bắt được qua hook.
+  kpis(rep, subs) {
+    const t = rep.total || {};
+    const tokens = (t.input || 0) + (t.output || 0) + (t.cacheRead || 0) + (t.cacheWrite || 0);
+    const caught = (rep.subagents || []).reduce((a, x) => a + x.n, 0);
+    const types = (rep.subagents || []).map((x) => `${x.agent_type || 'unknown'} ${fmtInt(x.n)}`).join(' · ');
+    const tile = (label, value, sub) => h('div.kpi', h('span', label), h('b', value), sub && h('small', { title: sub }, sub));
+    return h('div.hub-kpis',
+      tile('Turns', fmtInt(t.n)),
+      tile('Tokens', fmtTok(tokens), tokens ? `${fmtPct((t.cacheRead || 0) / tokens)} read from cache` : null),
+      tile('Estimated cost', fmtUsd(t.cost)),
+      subs && caught > 0 && tile('Subagents caught', fmtInt(caught), types));
+  },
+
+  // Lượt theo model trả lời: thanh ngang một màu, số ở đầu thanh, chi phí ở cột phải. Màu theo bên trả
+  // lời giống Luồng đi (Claude xanh, nhà cung cấp khác cam); quá 6 model thì gộp phần đuôi thành một dòng xám.
+  byModel(flows) {
+    const m = new Map();
+    for (const f of flows || []) {
+      const kind = f.provider && f.provider !== 'anthropic' ? 'prov' : 'claude';
+      const k = `${f.model || 'unknown model'}\u0000${kind}`;
+      let x = m.get(k);
+      if (!x) m.set(k, x = { name: f.model || 'unknown model', kind, n: 0, cost: 0 });
+      x.n += f.n; x.cost += f.cost || 0;
+    }
+    let rows = [...m.values()].sort((a, b) => b.n - a.n);
+    if (rows.length > 6) {
+      const rest = rows.slice(5);
+      rows = [...rows.slice(0, 5), { name: `${rest.length} other models`, kind: 'none', n: rest.reduce((a, x) => a + x.n, 0), cost: rest.reduce((a, x) => a + x.cost, 0) }];
+    }
+    const max = Math.max(1, ...rows.map((x) => x.n)), total = rows.reduce((a, x) => a + x.n, 0) || 1;
+    const cell = (tag, ...kids) => h(tag, { role: 'cell' }, ...kids);
+    return h('section.hub-card.ov-models',
+      h('div.hub-card-head', h('h2', 'Turns by answering model')),
+      h('div.bar-list', { role: 'table', 'aria-label': 'Turns by answering model' },
+        h('div.bar-row.bar-th', { role: 'row' }, h('span', { role: 'columnheader' }, 'Model'), h('span', { role: 'columnheader' }, 'Turns'), h('span', { role: 'columnheader' }, 'Est. cost')),
+        rows.map((x) => h('div.bar-row', { role: 'row', title: `${x.name}: ${fmtInt(x.n)} turns · ${fmtPct(x.n / total)} · ${fmtUsd(x.cost)}` },
+          cell('span.bar-name.mono', x.name),
+          cell('span.bar-track', h(`i.bar.${x.kind}`, { style: `--w:${x.n / max}` }), h('b', fmtInt(x.n))),
+          cell('span.bar-cost', fmtUsd(x.cost))))),
+      rows.some((x) => x.kind === 'prov') && h('div.flow-legend',
+        h('span', h('i.sw.claude'), 'Answered by Claude'), h('span', h('i.sw.prov'), 'Answered by another provider')),
+    );
+  },
+
+  // Phần tùy chọn: mỗi dòng một chỗ chỉnh kèm trạng thái hiện tại; bấm để tới mục đó.
+  moreCard() {
+    const r = this.st.router, c = this.st.claudeConfig, k = this.st.hookConfig;
+    const added = this.st.providers.filter((p) => p.added).length, named = this.agentCount();
+    const pill = (on, text) => h(on ? 'span.pv-pill.ok' : 'span.pv-pill', h('i'), text);
+    const row = (section, ico, title, text, state) => h('button.more-row', { onclick: () => this.go(section) },
+      h('span.pv-ico', icon(ico)),
+      h('span.more-body', h('b', title), h('span.muted', text)),
+      h('span.more-state', state),
+      h('span.rt-chev', icon('chev')));
+    return h('section.ov-more',
+      h('div.ov-title', h('h2', 'Go further'), h('span.muted', 'Optional. The defaults work without any of these.')),
+      h('div.more-list',
+        row('routers', 'route', 'Task models', 'Pick the Claude model each task of a router runs on, and the judge model', h('span.muted', 'Judge ', h('code', r.judge.model))),
+        row('agents', 'user', 'Sub agents', 'Name a subagent and pick its Claude model, per project. Used when the project has no router', pill(named > 0, named ? `${named} named` : 'None named')),
+        row('providers', 'cloud', 'Providers', 'OpenRouter, OpenAI, Gemini, DeepSeek or your own server as judge or task target', pill(added > 0, added ? `${added} added` : 'None added')),
+        row('behavior', 'sliders', 'Main loop', 'What the conversation you type into runs on', pill(r.main !== 'off', HUB_MAIN_LABEL[r.main] || r.main)),
+        row('behavior', 'shield', 'Safety checks', 'Let the router judge the safety checks of auto mode', pill(r.safety, r.safety ? 'On' : 'Off')),
+        row('projects', 'external', 'Claude Code outside Git Menorah', 'Route Claude Code started from your own terminal or IDE', pill(c.installed, c.installed ? 'Installed' : 'Not installed')),
+        row('proxy', 'plug', 'Catch subagents', 'A SubagentStart hook records Explore and general-purpose subagents', pill(k.installed, k.installed ? 'Installed' : 'Not installed')),
+      ));
+  },
+
+  // ─── Set up ────────────────────────────────────────────────────────────
+  projectsPage() {
+    return [
+      this.pageHead('Projects', 'Every project uses the default router; you only pick one when a project needs a different router. Priority: 1. the router, 2. sub agents — a project with no router runs its sub agents.'),
+      this.offNote('The Inference Router is off. Choices are saved and apply once you turn it on.'),
+      h('section.hub-card',
+        h('div.hub-card-head.row', h('div', h('h2', 'Projects in Git Menorah'),
+          h('p.muted', 'Running sessions follow a change from their next turn; sessions opened before the router was turned on must be reopened.')),
+          this.defaultRouterSelect()),
+        this.projectMap()),
+      this.claudeConfigBox(),
+    ];
+  },
+
+  // ─── Sub agents ────────────────────────────────────────────────────────
+  // Sub agent đặt tên theo project: subagent Claude Code mở dưới tên đó (không phân biệt hoa thường) chạy trên
+  // model đã chọn và bỏ qua model chấm, kể cả ở project chưa gán router. Mỗi lần lưu gửi cả danh sách của project.
+  agentPlaces() {
+    return [...this.st.projects.map((p) => ({ id: p.id, name: p.name, cwd: p.cwd })), { id: OUTSIDE, name: 'Outside Git Menorah', cwd: '' }];
+  },
+  agentCount() {
+    const all = this.st.router.agents || {};
+    return this.agentPlaces().reduce((n, p) => n + (all[p.id]?.length || 0), 0);
+  },
+
+  agentsPage() {
+    const all = this.st.router.agents || {};
+    const places = this.agentPlaces();
+    const place = places.find((p) => p.id === this.agentsProject) || places[0];
+    this.agentsProject = place.id;
+    const list = all[place.id] || [];
+    const pick = h('select', { 'aria-label': 'Project' }, places.map((p) => h('option', { value: p.id, selected: p.id === place.id },
+      all[p.id]?.length ? `${p.name} · ${all[p.id].length}` : p.name)));
+    pick.addEventListener('change', () => { this.agentsProject = pick.value; this.render(); });
+    const placeRouter = this.routerFor(place.id);
+    const unrouted = place.id === OUTSIDE && !this.st.claudeConfig.installed
+      ? h('div.hub-note', icon('info'), h('span', 'Claude Code outside Git Menorah does not go through the proxy yet, so these sub agents do not apply to it.'),
+        h('button', { onclick: () => this.go('projects') }, 'Set it up'))
+      : placeRouter && list.length > 0 && h('div.hub-note', icon('info'),
+        h('span', `${place.name} uses the ${placeRouter.name} router, which comes first. These sub agents apply once the project is set to No router.`),
+        h('button', { onclick: () => this.go('projects') }, 'Projects'));
+    return [
+      this.pageHead('Sub agents', 'Name a subagent and pick the Claude model it runs on, per project. The router comes first: in a project with no router, a subagent Claude Code starts under that name runs on that model.'),
+      this.offNote('The Inference Router is off. Sub agents are saved and apply once you turn it on.'),
+      unrouted,
+      h('section.hub-card',
+        h('div.hub-card-head.row',
+          h('div', h('h2', `Sub agents · ${list.length}`), h('p.muted', place.id === OUTSIDE ? 'Claude Code started from your own terminal or IDE.' : place.cwd)),
+          h('div.sa-tools', pick, h('button.primary', { onclick: () => this.agentModal(place) }, icon('plus'), 'Add sub agent'))),
+        h(this.st.router.enabled ? 'div.proj-map' : 'div.proj-map.off',
+          list.length ? list.map((a) => this.agentRow(place, a))
+            : h('div.muted.proj-empty', placeRouter ? `No sub agents named for ${place.name}. Its subagents go through the ${placeRouter.name} router.`
+              : `No sub agents named for ${place.name} yet. Without a router, its subagents keep the model Claude Code picks.`)),
+        h('p.hub-foot', 'ⓘ A name matches the subagent_type Claude Code starts: Explore, Plan, general-purpose, your agents in .claude/agents, or plugin:agent. Case does not matter. A change applies from the subagent\'s next turn. If Anthropic rejects the model, the turn is resent with the model Claude Code picked.')),
+    ];
+  },
+
+  // Một dòng sub agent: đổi model là lưu ngay (lỗi thì trả lại lựa chọn cũ); bút chì sửa tên và model, dấu × bỏ.
+  agentRow(place, a) {
+    const sel = this.agentModelSelect(a.claude);
+    sel.addEventListener('change', async () => {
+      if (await this.saveAgents(place.id, (l) => l.map((b) => (b.name === a.name ? { ...b, claude: sel.value || null } : b)))) {
+        toast(`${a.name} now runs on ${sel.value || 'the model Claude Code picks'}`);
+        this.render();
+      } else sel.value = a.claude || '';
+    });
+    return h('div.proj-row.sa-row',
+      h('div.proj-info', h('div.proj-name.mono', a.name)),
+      sel,
+      h('button.ghost.icon-btn', { title: `Edit ${a.name}`, onclick: () => this.agentModal(place, a) }, icon('pencil')),
+      h('button.ghost.icon-btn', { title: `Remove ${a.name}`, onclick: () => this.removeAgent(place, a) }, icon('close')));
+  },
+
+  // Ô chọn model Claude của sub agent: '' = giữ model Claude Code chọn (chỉ bỏ qua model chấm).
+  agentModelSelect(cur) {
+    return h('select', { 'aria-label': 'Claude model' }, h('option', { value: '' }, 'Keep the model Claude Code picks'),
+      [...new Set([...this.st.claudeModels, cur].filter(Boolean))].map((m) => h('option', { value: m, selected: m === cur }, m)));
+  },
+
+  // Lưu cả danh sách sub agent của một project: `edit` nhận danh sách hiện tại, trả danh sách mới.
+  saveAgents(pid, edit) {
+    return this.save(() => window.menorah.hubRouterSave({ agents: { [pid]: edit(this.st.router.agents?.[pid] || []) } }));
+  },
+
+  async removeAgent(place, a) {
+    const router = this.routerFor(place.id);
+    if (await this.saveAgents(place.id, (l) => l.filter((b) => b.name !== a.name))) {
+      toast(`Removed ${a.name}: its subagents go back to ${router ? router.name : 'the model Claude Code picks'}`);
+      this.render();
+    }
+  },
+
+  // Thêm / sửa một sub agent. Gợi ý tên lấy từ main: agent trong .claude/agents, tên đã gặp ở project, subagent có sẵn.
+  agentModal(place, edit = null) {
+    const SOURCE = { project: 'In this project\'s .claude/agents', user: 'In ~/.claude/agents', seen: 'Used here in the last 30 days', builtin: 'Built into Claude Code' };
+    const others = () => (this.st.router.agents?.[place.id] || []).filter((b) => b.name !== edit?.name);
+    return modal((d, close) => {
+      const name = h('input.mono', { type: 'text', value: edit?.name || '', list: 'hub-agent-names', spellcheck: 'false', autocomplete: 'off', placeholder: 'code-reviewer' });
+      const names = h('datalist#hub-agent-names');
+      const hint = h('div.help');
+      const start = edit ? edit.claude : 'claude-sonnet-5-5';
+      const sel = this.agentModelSelect(start);
+      let known = [], picked = !!edit;   // picked: người dùng đã tự chọn model → thôi đoán theo tên
+      sel.addEventListener('change', () => { picked = true; });
+      // Trả lỗi của tên ('' = dùng được) và viết dòng gợi ý dưới ô tên.
+      const check = (submitting) => {
+        const v = name.value.trim(), low = v.toLowerCase();
+        const hit = known.find((k) => k.name.toLowerCase() === low);
+        const bad = !v ? (submitting ? 'Type the subagent name.' : '')
+          : !/^[\w.:-]{1,64}$/.test(v) ? 'Use letters, digits and - _ . : only, up to 64 characters.'
+          : others().some((b) => b.name.toLowerCase() === low) ? `${place.name} already has a sub agent named ${v}.` : '';
+        hint.textContent = bad || (!v ? 'The subagent_type Claude Code starts, for example Explore or code-reviewer.'
+          : hit ? SOURCE[hit.source] : 'Not seen here yet: it applies once Claude Code starts a subagent with this name.');
+        hint.classList.toggle('bad', !!bad);
+        // Chưa tự chọn model: tên có họ model (opus, sonnet, haiku, fable) thì chọn sẵn model mới nhất của họ đó,
+        // không thì về model ban đầu.
+        if (!picked) {
+          const fam = /opus|sonnet|haiku|fable/i.exec(v)?.[0].toLowerCase();
+          sel.value = (fam && this.st.claudeModels.find((x) => x.includes(fam))) || start;
+        }
+        return bad;
+      };
+      const submit = async () => {
+        if (check(true)) { name.focus(); return; }
+        const next = { name: name.value.trim(), claude: sel.value || null };
+        if (await this.saveAgents(place.id, (l) => (edit ? l.map((b) => (b.name === edit.name ? next : b)) : [...l, next]))) {
+          close();
+          toast(`${next.name} runs on ${next.claude || 'the model Claude Code picks'} in ${place.name}, without the judge`);
+          this.render();
+        }
+      };
+      name.addEventListener('input', () => check());
+      name.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
+      window.menorah.hubAgentNames(place.id).then((list) => {
+        known = Array.isArray(list) ? list : [];
+        const taken = new Set(others().map((b) => b.name.toLowerCase()));
+        names.replaceChildren(...known.filter((k) => !taken.has(k.name.toLowerCase())).map((k) => h('option', { value: k.name }, SOURCE[k.source] || '')));
+        check();
+      }).catch(() => {});
+      d.append(h('h3', edit ? `Edit sub agent · ${edit.name}` : `Add sub agent · ${place.name}`),
+        h('p', 'When Claude Code starts a subagent with this name here, its turns run on the model below and the judge is skipped.'),
+        h('label', 'Subagent name'), name, names, hint,
+        h('label', 'Claude model'), sel,
+        h('div.actions', h('button', { onclick: () => close() }, 'Cancel'), h('button.primary', { onclick: submit }, edit ? 'Save' : 'Add')));
+      check();
+    });
+  },
+
+  routersPage() {
+    return [
+      this.pageHead('Routers', 'A router sorts each subagent into one of its tasks, and each task runs on the Claude model you pick. Open a router to change those models.'),
+      h('div.rt-list', this.st.routers.map((x) => this.routerItem(x))),
+      h('div.rt-note', icon('info'), h('div',
+        h('b', 'Preset routers'),
+        h('p', 'A preset router comes with a ready-made task list for one kind of work, so you never name or describe tasks yourself: Git Menorah writes the task list and the judge\'s instructions. Each task starts on a suggested Claude model; the judge model and the model of every task are yours to change.'))),
+      this.judgeCard(),
+    ];
+  },
+
+  // Model chấm dùng chung cho mọi router.
+  judgeCard() {
+    const r = this.st.router;
+    const judges = [{ id: 'claude', label: 'Claude (Claude Code sign-in)', model: 'claude-haiku-4-5', ok: true },
+      ...this.st.providers.filter((p) => p.ready || p.id === r.judge.provider).map((p) => ({ id: p.id, label: this.providerName(p), model: p.model, ok: p.ready }))];
+    const jp = h('select', judges.map((j) => h('option', { value: j.id, selected: j.id === r.judge.provider, disabled: !j.ok }, j.ok ? j.label : `${j.label} — no key`)));
+    const jm = h('input.mono', { type: 'text', value: r.judge.model, spellcheck: false, list: 'hub-judge-models' });
+    const jmList = h('datalist#hub-judge-models', (r.judge.provider === 'claude' ? this.st.claudeModels : this.st.providers.find((p) => p.id === r.judge.provider)?.models || []).map((m) => h('option', { value: m })));
+    const saveJudge = (provider, model) => this.save(() => window.menorah.hubRouterSave({ judge: { provider, model } })).then(() => this.render());
+    jp.addEventListener('change', () => saveJudge(jp.value, judges.find((j) => j.id === jp.value).model));
+    jm.addEventListener('change', () => saveJudge(jp.value, jm.value));
+    return h('section.hub-card',
+      h('div.hub-card-head', h('h2', 'Judge model'),
+        h('p.muted', 'Shared by every router. It reads a subagent\'s task and sorts it into one task of the project\'s router. The verdict sticks to the subagent: judged once. With Main loop on Judge each message, it also judges each message you send.')),
+      h('div.hub-grid.narrow',
+        h('label', h('span', 'Model'), h('div.hub-inline', jp, jm, jmList),
+          h('small.muted', 'Claude uses the Claude Code session\'s own sign-in. To judge with another provider\'s model, add it under Providers first.'))),
+    );
+  },
+
+  // ─── Nhà cung cấp ─────────────────────────────────────────────────────
+  // Lưới thẻ cho nhà cung cấp đã thêm; "Add provider" mở hộp chọn loại. Mỗi loại thêm được một lần.
+  providersPage() {
     const added = this.st.providers.filter((p) => p.added);
     const canAdd = this.st.providers.some((p) => !p.added);
     const addBtn = h('button.primary', { disabled: !canAdd || !this.st.encryption, onclick: () => this.providerModal() }, icon('plus'), 'Add provider');
-    const page = h('div.hub-page',
-      h('header.hub-head', h('h1', 'Settings'), h('p.muted', 'Set up AI providers ahead of time so the Inference Router (AI Hub) can talk to their models.')),
+    return [
+      this.pageHead('Providers', 'Optional. By default the judge and every task run on Claude through Claude Code\'s own sign-in. Add a provider to judge with one of its models, or to save it as a task target.', addBtn),
       !this.st.encryption && h('div.hub-warn', 'The OS keychain is unavailable — API keys cannot be saved.'),
-      h('section.pv-section',
-        h('div.pv-head',
-          h('div', h('h2', 'Providers'), h('p.muted', 'API keys are encrypted with the OS keychain and only used by the main process — this page can never read them back.')),
-          addBtn),
-        added.length
-          ? h('div.pv-grid', added.map((p) => this.providerCard(p)))
-          : h('div.pv-empty', h('div.pv-ico', icon('cloud')), h('b', 'No providers yet'),
-            h('p.muted', 'Add OpenRouter, OpenAI, Gemini, DeepSeek, your own server, or TypeSafe as the router judge.'), canAdd && h('button', { onclick: () => this.providerModal() }, icon('plus'), 'Add provider')),
-      ),
-    );
-    this.mount('settings', page);
+      added.length
+        ? h('div.pv-grid', added.map((p) => this.providerCard(p)))
+        : h('div.pv-empty', h('div.pv-ico', icon('cloud')), h('b', 'No providers yet'),
+          h('p.muted', 'Add OpenRouter, OpenAI, Gemini, DeepSeek, your own server, or TypeSafe as the router judge.'), canAdd && h('button', { onclick: () => this.providerModal() }, icon('plus'), 'Add provider')),
+      h('p.hub-foot', 'API keys are encrypted with the OS keychain and only used by the main process — this page can never read them back.'),
+    ];
   },
 
   providerName(p) { return p.name || p.label; },
@@ -113,7 +544,7 @@ const AIHub = {
         toast(`${this.providerName(p)}: ${errText(e)}`);
         try { this.st = await window.menorah.hub(); } catch {}
       }
-      this.renderSettings();
+      this.render();
     } }, icon('restart'), h('span', 'Test connection'));
     const more = h('button.ghost.icon-btn.pv-more', { title: 'More', onclick: (e) => { e.stopPropagation(); this.providerMenu(p, more); } }, icon('more'));
     return h('article.pv-card',
@@ -147,7 +578,7 @@ const AIHub = {
         const uses = this.providerUses(p);
         const name = this.providerName(p);
         if (!(await confirmBox(`Remove ${name}?`, `The saved key and settings are deleted.${uses.length ? ` Switched back to Claude: ${uses.join(', ')}.` : ''}`, 'Remove', true))) return;
-        if (await this.save(() => window.menorah.hubProviderRemove(p.id))) { toast(`Removed ${name}`); this.renderSettings(); }
+        if (await this.save(() => window.menorah.hubProviderRemove(p.id))) { toast(`Removed ${name}`); this.render(); }
       } }, icon('close'), 'Remove provider'));
     const off = (e) => { if (!menu.contains(e.target)) { menu.remove(); document.removeEventListener('mousedown', off, true); } };
     menu.addEventListener('click', () => { menu.remove(); document.removeEventListener('mousedown', off, true); });
@@ -205,7 +636,7 @@ const AIHub = {
           this.st = r.state;
           close();
           toast(`${name.value.trim() || pick.label}: connected · ${r.count} models`);
-          this.renderSettings();
+          this.render();
         } catch (e) {
           err.textContent = errText(e);
           ok.disabled = false; ok.textContent = edit ? 'Save' : 'Add provider';
@@ -230,60 +661,38 @@ const AIHub = {
     });
   },
 
-  // ─── AI Hub ────────────────────────────────────────────────────────────
-  // Hai tab: Router (cấu hình) và Statistics (báo cáo Luồng đi). Phần đầu trang giống hệt nhau ở mọi
-  // tab — đổi tab không làm thanh tab nhảy chỗ.
-  renderHub() {
-    const stats = this.tab === 'stats';
-    const open = !stats && this.st.routers.find((x) => x.id === this.routerOpen);
-    if (!open) this.routerOpen = null;
-    const tabs = [['router', 'Routers'], ['stats', 'Statistics']];
-    const page = h('div.hub-page',
-      h('header.hub-head',
-        h('h1', 'AI Hub'),
-        h('p.muted', 'Inference Router for Claude Code: send each subagent task to the right model, and see where turns, tokens and cost go.'),
-        h('nav.hub-pagetabs', { role: 'tablist' }, tabs.map(([k, l]) => h(k === this.tab ? 'button.on' : 'button',
-          { role: 'tab', 'aria-selected': String(k === this.tab), onclick: () => { if (k !== this.tab) this.openTab(k); } }, l)))),
-      ...(stats ? [this.flowCard()] : open ? this.routerDetail(open) : [this.routerCard(), this.safetyCard(), this.mainCard(), this.routersList(), this.whereCard()]),
-    );
-    this.mount('hub', page, () => { if (stats && this.report) this.drawFlow(); });
-    if (stats) this.loadReport();
+  // ─── Advanced ──────────────────────────────────────────────────────────
+  behaviorPage() {
+    return [
+      this.pageHead('Main loop & safety', 'Two kinds of turns pass through untouched by default: the conversation you type into, and the safety checks Claude Code runs on its own. Choose whether the router handles them too.'),
+      this.offNote('The Inference Router is off. These settings are saved and apply once you turn it on.'),
+      this.mainCard(),
+      this.safetyCard(),
+    ];
   },
 
-  routerCard() {
-    const r = this.st.router;
-    const sw = h('input', { type: 'checkbox', checked: r.enabled, onchange: async () => {
-      if (await this.save(() => window.menorah.hubRouterSave({ enabled: sw.checked }))) {
-        toast(sw.checked ? 'Router on — Claude Code sessions opened (or reopened) in an assigned project now go through it' : 'Router off — every session calls the API directly');
-        this.renderHub();
-      } else sw.checked = !sw.checked;
-    } });
-    const px = this.st.proxy;
-    const status = !r.enabled ? h('span.muted', 'Off') : px.running ? h('span.hub-ok', `Running · 127.0.0.1:${px.port}`) : h('span.hub-bad', `Proxy not running: ${px.error || 'not started'}`);
+  proxyPage() {
+    return [
+      this.pageHead('Proxy & hooks', 'How Claude Code reaches the router: the local proxy its sessions call, and a hook that reports new subagents.'),
+      this.proxyCard(),
+      this.hookBox(),
+    ];
+  },
 
-    const upstream = h('input.mono', { type: 'text', value: r.upstream, placeholder: this.st.upstream, spellcheck: false });
-    upstream.addEventListener('change', () => this.save(() => window.menorah.hubRouterSave({ upstream: upstream.value })).then(() => this.renderHub()));
-
-    const judges = [{ id: 'claude', label: 'Claude (Claude Code sign-in)', model: 'claude-haiku-4-5', ok: true },
-      ...this.st.providers.filter((p) => p.ready || p.id === r.judge.provider).map((p) => ({ id: p.id, label: this.providerName(p), model: p.model, ok: p.ready }))];
-    const jp = h('select', judges.map((j) => h('option', { value: j.id, selected: j.id === r.judge.provider, disabled: !j.ok }, j.ok ? j.label : `${j.label} — no key`)));
-    const jm = h('input.mono', { type: 'text', value: r.judge.model, spellcheck: false, list: 'hub-judge-models' });
-    const jmList = h('datalist#hub-judge-models', (r.judge.provider === 'claude' ? this.st.claudeModels : this.st.providers.find((p) => p.id === r.judge.provider)?.models || []).map((m) => h('option', { value: m })));
-    const saveJudge = (provider, model) => this.save(() => window.menorah.hubRouterSave({ judge: { provider, model } })).then(() => this.renderHub());
-    jp.addEventListener('change', () => saveJudge(jp.value, judges.find((j) => j.id === jp.value).model));
-    jm.addEventListener('change', () => saveJudge(jp.value, jm.value));
-
-
+  // Proxy cục bộ: trạng thái và upstream URL (nơi proxy chuyển tiếp mọi request).
+  proxyCard() {
+    const r = this.st.router, px = this.st.proxy;
+    const upstream = h('input.mono', { type: 'text', value: r.upstream, placeholder: 'https://gateway.example.com', spellcheck: false });
+    upstream.addEventListener('change', () => this.save(() => window.menorah.hubRouterSave({ upstream: upstream.value })).then(() => this.render()));
+    const status = !r.enabled ? h('span.muted', 'Off — turn on the Inference Router to start it')
+      : px.running ? h('span.hub-ok', `Running on 127.0.0.1:${px.port}`)
+      : h('span.hub-bad', `Not running: ${px.error || 'not started'}`);
     return h('section.hub-card',
-      h('div.hub-card-head.row',
-        h('div', h('h2', 'Inference Router', h('span.hub-badge.cc-only', 'Claude Code only')),
-          h('p.muted', 'Supports Claude Code only — Codex, Gemini CLI, shells and other agents are never routed. Claude Code sessions of a project with a router call the API through a local proxy, which forwards every request untouched (keys and sign-in included) to the upstream URL. Projects without a router call the API directly.')),
-        h('label.hub-switch', sw, h('span.hub-slider'), status),
-      ),
-      h('div.hub-grid',
-        h('label', h('span', 'Upstream URL'), upstream, h('small.muted', 'Empty = the original ANTHROPIC_BASE_URL from ~/.claude/settings.json, the environment, or api.anthropic.com.')),
-        h('label', h('span', 'Judge model'), h('div.hub-inline', jp, jm, jmList), h('small.muted', 'Reads a subagent\'s task and sorts it into one task of the project\'s router. The verdict sticks to the subagent: judged once. With Main loop on Judge each message, it also judges each message you send.')),
-      ),
+      h('div.hub-card-head', h('h2', 'Local proxy'),
+        h('p.muted', 'Claude Code sessions of a project with a router call the API through this proxy, which forwards every request untouched (keys and sign-in included) to the upstream URL. Projects without a router call the API directly.')),
+      h('div.cc-facts.proxy-facts', h('span', 'Status'), status),
+      h('div.hub-grid.narrow',
+        h('label', h('span', 'Upstream URL'), upstream, h('small.muted', 'Empty = the original ANTHROPIC_BASE_URL from ~/.claude/settings.json, the environment, or api.anthropic.com.'))),
     );
   },
 
@@ -293,7 +702,7 @@ const AIHub = {
     const sw = h('input', { type: 'checkbox', checked: on, onchange: async () => {
       if (await this.save(() => window.menorah.hubRouterSave({ safety: sw.checked }))) {
         toast(sw.checked ? 'The router now judges safety checks too' : 'Safety checks run on Claude again');
-        this.renderHub();
+        this.render();
       } else sw.checked = !sw.checked;
     } });
     return h('section.hub-card.safety-card',
@@ -324,7 +733,7 @@ const AIHub = {
       advise: 'Advise mode on — the main loop plans and hands the work to subagents',
     };
     const pick = async (mode) => {
-      if (mode !== r.main && await this.save(() => window.menorah.hubRouterSave({ main: mode }))) { toast(toasts[mode]); this.renderHub(); }
+      if (mode !== r.main && await this.save(() => window.menorah.hubRouterSave({ main: mode }))) { toast(toasts[mode]); this.render(); }
     };
     const note = {
       off: 'Main loop turns run on the model Claude Code picked (/model) and show as "Main loop" in Statistics.',
@@ -333,7 +742,7 @@ const AIHub = {
     }[r.main];
     const advisor = h('select', h('option', { value: '' }, 'Keep the model Claude Code picks'),
       [...new Set([...this.st.claudeModels, r.advisor].filter(Boolean))].map((m) => h('option', { value: m, selected: m === r.advisor }, m)));
-    advisor.addEventListener('change', () => this.save(() => window.menorah.hubRouterSave({ advisor: advisor.value || null })).then(() => this.renderHub()));
+    advisor.addEventListener('change', () => this.save(() => window.menorah.hubRouterSave({ advisor: advisor.value || null })).then(() => this.render()));
     return h('section.hub-card.main-card',
       h('div.hub-card-head.safety-head', icon('route'), h('div',
         h('h2', 'Main loop'),
@@ -347,21 +756,10 @@ const AIHub = {
     );
   },
 
-  // Danh sách router dạng thẻ; bấm một thẻ để mở trang chi tiết (model từng task, thử model chấm).
-  routersList() {
-    return h('section.rt-section',
-      h('div.pv-head', h('div', h('h2', 'My routers'),
-        h('p.muted', 'Routers Claude Code can use. Assign a router to a project, or to Claude Code outside Git Menorah, below. Open a router to pick the Claude model and target for each task.'))),
-      h('div.rt-list', this.st.routers.map((x) => this.routerItem(x))),
-      h('div.rt-note', icon('info'), h('div',
-        h('b', 'Preset routers'),
-        h('p', 'A preset router comes with a ready-made task list for one kind of work, so you never name or describe tasks yourself: Git Menorah writes the task list and the judge\'s instructions. Each task starts on a suggested Claude model; the judge model and the model of every task are yours to change.'))),
-    );
-  },
-
   // Ai đang dùng router: tên project + "Outside Git Menorah" khi settings.json dùng nó.
   routerUsers(id) {
-    return this.projectsOf(id).map((p) => p.name).concat(this.st.router.global === id ? ['Outside Git Menorah'] : []);
+    const outside = this.st.claudeConfig.installed && this.routerFor(OUTSIDE)?.id === id;
+    return this.projectsOf(id).map((p) => p.name).concat(outside ? ['Outside Git Menorah'] : []);
   },
   usedByText(users) { return users.length === 1 ? users[0] : `${users.length} projects`; },
 
@@ -402,17 +800,6 @@ const AIHub = {
       h('span.rt-chev', icon('chev')));
   },
 
-  // Nơi router được dùng: gán theo project + Claude Code ngoài app (settings.json).
-  whereCard() {
-    return h('section.hub-card',
-      h('div.hub-card-head', h('h2', 'Where routers apply'),
-        h('p.muted', 'Running sessions follow a new assignment from their next turn; sessions opened before the first assignment must be reopened.')),
-      this.projectMap(),
-      this.claudeConfigBox(),
-      this.hookBox(),
-    );
-  },
-
   // Trang chi tiết một router: thông tin, thử model chấm, bảng task.
   routerDetail(x) {
     const users = this.routerUsers(x.id);
@@ -430,7 +817,7 @@ const AIHub = {
       tryBtn.disabled = false;
     } }, 'Try');
     return [
-      h('nav.rt-crumb', h('button.ghost', { onclick: () => this.openRouter(null) }, h('span.rt-back', icon('chev')), 'My routers'), h('span.muted', '/'), h('span', x.name)),
+      h('nav.rt-crumb', h('button.ghost', { onclick: () => this.openRouter(null) }, h('span.rt-back', icon('chev')), 'Routers'), h('span.muted', '/'), h('span', x.name)),
       h('section.hub-card.rt-detail',
         h('div.rt-dhead',
           h('div.pv-ico', icon('route')),
@@ -440,7 +827,8 @@ const AIHub = {
             h('div.rt-meta',
               h('span', 'Judge ', h('code', this.st.router.judge.model)),
               h('span', `${x.tasks.length} tasks · ${this.modelMix(x)}`),
-              h('span', users.length ? `Used by ${users.join(', ')}` : 'No project uses this router yet — assign it under Where routers apply')))),
+              users.length ? h('span', `Used by ${users.join(', ')}`)
+                : h('span', 'No project uses this router yet — ', h('button.link', { onclick: () => this.go('projects') }, 'pick it under Projects'))))),
         h('div.hub-grid',
           h('label.wide', h('span', 'Try the judge'), h('div.hub-inline', tryBox, tryBtn), tryOut,
             h('small.muted', 'Sends the sample to the judge model with this router\'s task list and shows the task it picks.'))),
@@ -449,25 +837,56 @@ const AIHub = {
     ];
   },
 
-  // Bảng gán router cho project. Router tắt thì bảng mờ đi nhưng vẫn sửa được (lưu sẵn để bật sau).
+  // Ô chọn router: '' = theo router mặc định, HUB_NO_ROUTER = không router (dùng sub agent), còn lại = router.
+  routerSelect(cur, label) {
+    const def = this.defaultRouterName();
+    return h('select', { 'aria-label': label },
+      h('option', { value: '' }, def ? `Default (${def})` : 'Default (no router)'),
+      this.st.routers.map((x) => h('option', { value: x.id, selected: cur === x.id }, x.name)),
+      h('option', { value: HUB_NO_ROUTER, selected: cur === HUB_NO_ROUTER }, 'No router — use sub agents'));
+  },
+  // Toast sau khi đổi router của một chỗ: nói rõ chỗ đó giờ đi router nào, hay sang sub agent.
+  routerToast(pid, name) {
+    const x = this.routerFor(pid);
+    const named = this.st.router.agents?.[pid]?.length || 0;
+    toast(x ? `${name} → ${x.name}. Claude Code sessions opened (or reopened) here go through the router.`
+      : named ? `${name} has no router — its ${named} sub agent${named > 1 ? 's' : ''} apply.` : `${name} has no router — it calls the API directly. Name sub agents to pick their models.`);
+  },
+
+  // Router mặc định: cho mọi project chưa chọn router riêng (và Claude Code ngoài app khi đã cài).
+  defaultRouterSelect() {
+    const r = this.st.router;
+    const sel = h('select', { 'aria-label': 'Default router' },
+      this.st.routers.map((x) => h('option', { value: x.id, selected: r.default === x.id }, x.name)),
+      h('option', { value: '', selected: !r.default }, 'No router — use sub agents'));
+    sel.addEventListener('change', async () => {
+      if (await this.save(() => window.menorah.hubRouterSave({ default: sel.value || null }))) {
+        const x = this.st.routers.find((y) => y.id === sel.value);
+        toast(x ? `Default router: ${x.name}` : 'No default router — projects without their own router use their sub agents');
+        this.render();
+      } else sel.value = r.default || '';
+    });
+    return h('label.proj-default', h('span', 'Default router'), sel);
+  },
+
+  // Bảng router của project. Router tắt thì bảng mờ đi nhưng vẫn sửa được (lưu sẵn để bật sau).
+  // Mỗi dòng có nút mở canvas của project để bắt đầu phiên Claude Code ngay.
   projectMap() {
     const map = this.st.router.projects || {};
     const rows = this.st.projects.map((p) => {
-      const sel = h('select', h('option', { value: '' }, 'No router'),
-        this.st.routers.map((x) => h('option', { value: x.id, selected: map[p.id] === x.id }, x.name)));
+      const sel = this.routerSelect(map[p.id], `Router of ${p.name}`);
       sel.addEventListener('change', async () => {
         if (await this.save(() => window.menorah.hubRouterSave({ projects: { [p.id]: sel.value || null } }))) {
-          const x = this.st.routers.find((y) => y.id === sel.value);
-          toast(x ? `${p.name} → ${x.name}. Claude Code sessions opened (or reopened) in this project go through the router.` : `${p.name} no longer uses a router — it calls the API directly.`);
-          this.renderHub();
+          this.routerToast(p.id, p.name);
+          this.render();
         } else sel.value = map[p.id] || '';
       });
-      return h(map[p.id] ? 'div.proj-row.on' : 'div.proj-row',
-        h('div.proj-info', h('div.proj-name', p.name), h('div.mono.muted', p.cwd)), sel);
+      const routed = !!this.routerFor(p.id);
+      const open = routed && h('button.ghost.proj-open', { title: `Open the canvas of ${p.name}`, onclick: () => this.openCanvas(p) }, 'Open canvas');
+      return h(routed ? 'div.proj-row.on' : 'div.proj-row',
+        h('div.proj-info', h('div.proj-name', p.name), h('div.mono.muted', p.cwd)), open, sel);
     });
     return h(this.st.router.enabled ? 'div.proj-map' : 'div.proj-map.off',
-      h('div.proj-map-head', h('span', 'Router per project'),
-        h('small.muted', this.st.router.enabled ? 'Each project picks the router its Claude Code sessions use.' : 'The router is off — assign now, turn it on to apply.')),
       rows.length ? rows : h('div.muted.proj-empty', 'No projects yet. Add one from the Canvas tab.'));
   },
 
@@ -476,18 +895,19 @@ const AIHub = {
   claudeConfigBox() {
     const c = this.st.claudeConfig;
     const r = this.st.router;
-    const routerSel = h('select', h('option', { value: '' }, 'No router (pass through, not logged)'),
-      this.st.routers.map((x) => h('option', { value: x.id, selected: r.global === x.id }, x.name)));
+    const routerSel = this.routerSelect(r.global, 'Router outside Git Menorah');
     routerSel.addEventListener('change', async () => {
-      if (await this.save(() => window.menorah.hubRouterSave({ global: routerSel.value || null }))) this.renderHub();
-      else routerSel.value = r.global || '';
+      if (await this.save(() => window.menorah.hubRouterSave({ global: routerSel.value || null }))) {
+        if (c.installed) this.routerToast(OUTSIDE, 'Claude Code outside Git Menorah');
+        this.render();
+      } else routerSel.value = r.global || '';
     });
     const install = h('button.primary', { onclick: async () => {
       const ok = await confirmBox(c.installed ? 'Reinstall into settings.json?' : 'Point Claude Code at Git Menorah?',
         `This sets env.ANTHROPIC_BASE_URL in ${c.file} to Git Menorah's local proxy. The current file is backed up first and Restore puts it back. While installed, Claude Code only works while Git Menorah is running.`,
         c.installed ? 'Reinstall' : 'Install');
       if (!ok) return;
-      try { this.st = await window.menorah.hubClaudeInstall(); toast('settings.json now points at Git Menorah — start (or restart) Claude Code to use it'); this.renderHub(); } catch (e) { toast(errText(e)); }
+      try { this.st = await window.menorah.hubClaudeInstall(); toast('settings.json now points at Git Menorah — start (or restart) Claude Code to use it'); this.render(); } catch (e) { toast(errText(e)); }
     } }, c.installed ? 'Reinstall' : 'Install into settings.json');
     const restore = c.installed && h('button', { onclick: async () => {
       if (!(await confirmBox('Restore the original settings.json?', `Claude Code outside Git Menorah will call ${c.original || 'api.anthropic.com'} directly again. Running Claude Code sessions keep the proxy until restarted.`, 'Restore'))) return;
@@ -495,15 +915,16 @@ const AIHub = {
         const x = await window.menorah.hubClaudeRestore();
         this.st = x.state;
         toast(x.mode === 'exact' ? 'Original settings.json restored' : 'ANTHROPIC_BASE_URL restored — other changes made to settings.json since install were kept');
-        this.renderHub();
+        this.render();
       } catch (e) { toast(errText(e)); }
     } }, 'Restore original');
     const current = c.current ? h('code', c.current.replace(/\/t\/[0-9a-f]+/, '/t/…')) : h('span', 'not set (api.anthropic.com)');
-    return h(c.installed ? 'div.cc-box.on' : 'div.cc-box',
-      h('div.proj-map-head', h('span', 'Claude Code outside Git Menorah'),
+    return h('section.hub-card',
+      h('div.hub-card-head.row',
+        h('div', h('h2', 'Claude Code outside Git Menorah'),
+          h('p.muted', 'Optional. Install points ~/.claude/settings.json at Git Menorah\'s proxy, so Claude Code started anywhere — your own terminal, an IDE — goes through the router too. Canvas sessions keep their per-project router.')),
         c.installed ? h('span.hub-badge.on', `Installed ${timeAgo(c.at)}`) : h('span.hub-badge', 'Not installed')),
       h('div.cc-body',
-        h('p.muted', 'Install points ~/.claude/settings.json at Git Menorah\'s proxy, so Claude Code started anywhere — your own terminal, an IDE — goes through the router too. Canvas sessions keep their per-project router.'),
         c.error && h('div.hub-warn', c.error),
         c.installed && !c.ours && h('div.hub-warn', 'settings.json was changed after install: ANTHROPIC_BASE_URL no longer points at Git Menorah. Reinstall, or Restore to go back to the original.'),
         !c.installed && c.foreign && h('div.hub-warn', 'settings.json already points at a local Git Menorah proxy that this install does not own (backup lost?). Install again to take it over, then Restore to your original URL by hand if needed.'),
@@ -528,17 +949,18 @@ const AIHub = {
         `This adds a SubagentStart hook for ${c.wanted.join(' and ')} to ${c.file}. It runs a small script that tells Git Menorah a subagent started; when Git Menorah is closed it does nothing. Other hooks are left alone, and Remove takes only this one out.`,
         c.installed ? 'Reinstall' : 'Install');
       if (!ok) return;
-      try { this.st = await window.menorah.hubHookInstall(); toast('SubagentStart hook installed — new Claude Code sessions pick it up'); this.renderHub(); } catch (e) { toast(errText(e)); }
+      try { this.st = await window.menorah.hubHookInstall(); toast('SubagentStart hook installed — new Claude Code sessions pick it up'); this.render(); } catch (e) { toast(errText(e)); }
     } }, c.installed ? 'Reinstall' : 'Install hook');
     const remove = (c.installed || c.matchers.length > 0) && h('button', { onclick: async () => {
       if (!(await confirmBox('Remove the SubagentStart hook?', `Takes Git Menorah's hook out of ${c.file}. Other hooks stay.`, 'Remove'))) return;
-      try { this.st = await window.menorah.hubHookRemove(); toast('SubagentStart hook removed'); this.renderHub(); } catch (e) { toast(errText(e)); }
+      try { this.st = await window.menorah.hubHookRemove(); toast('SubagentStart hook removed'); this.render(); } catch (e) { toast(errText(e)); }
     } }, 'Remove');
-    return h(c.installed ? 'div.cc-box.on' : 'div.cc-box',
-      h('div.proj-map-head', h('span', 'Catch subagents (SubagentStart)'),
+    return h('section.hub-card',
+      h('div.hub-card-head.row',
+        h('div', h('h2', 'Catch subagents (SubagentStart hook)'),
+          h('p.muted', 'Claude Code runs this hook when it starts an Explore or general-purpose subagent, in the app or outside it. Git Menorah records the subagent in Statistics, uses it to tell the router the agent type when a turn lacks that header, and gives general-purpose subagents of a project with a router one line on staying on their task.')),
         c.installed ? h('span.hub-badge.on', `Installed ${timeAgo(c.at)}`) : h('span.hub-badge', 'Not installed')),
       h('div.cc-body',
-        h('p.muted', 'Claude Code runs this hook when it starts an Explore or general-purpose subagent, in the app or outside it. Git Menorah records the subagent in Flow, uses it to tell the router the agent type when a turn lacks that header, and gives general-purpose subagents of a project with a router one line on staying on their task.'),
         c.error && h('div.hub-warn', c.error),
         c.installed && c.missing.length > 0 && h('div.hub-warn', `settings.json no longer has the hook for ${c.missing.join(', ')}. Reinstall to add it back.`),
         !c.installed && c.matchers.length > 0 && h('div.hub-warn', 'settings.json has a Git Menorah SubagentStart hook this install does not own. Remove it, or Install to take it over.'),
@@ -552,8 +974,8 @@ const AIHub = {
       ));
   },
 
-  // Project đang dùng một router (theo bảng gán).
-  projectsOf(routerId) { return this.st.projects.filter((p) => this.st.router.projects?.[p.id] === routerId); },
+  // Project đang dùng một router (gán riêng hoặc theo mặc định).
+  projectsOf(routerId) { return this.st.projects.filter((p) => this.routerFor(p.id)?.id === routerId); },
   projectName(id) {
     if (id === '-' || id == null) return 'No project recorded';
     if (id === OUTSIDE) return 'Outside Git Menorah';
@@ -593,7 +1015,7 @@ const AIHub = {
   },
 
   async setTask(id, patch) {
-    if (await this.save(() => window.menorah.hubRouterSave({ tasks: { [id]: patch } }))) this.renderHub();
+    if (await this.save(() => window.menorah.hubRouterSave({ tasks: { [id]: patch } }))) this.render();
   },
 
   pickClaude(t) {
@@ -611,7 +1033,10 @@ const AIHub = {
   assignTarget(t) {
     const provs = this.st.providers.filter((p) => !p.judgeOnly && p.ready);
     const cur = this.st.router.tasks[t.id]?.target;
-    if (!provs.length) return confirmBox('No provider yet', 'Add a provider (OpenRouter, OpenAI, Gemini, DeepSeek or your own server) in Settings first.', 'OK');
+    if (!provs.length) {
+      return confirmBox('No provider yet', 'Add a provider (OpenRouter, OpenAI, Gemini, DeepSeek or your own server) under Providers first.', 'Open Providers')
+        .then((ok) => ok && this.go('providers'));
+    }
     return modal((d, close) => {
       const sel = h('select', provs.map((p) => h('option', { value: p.id, selected: cur?.provider === p.id }, this.providerName(p))));
       const model = h('input.mono', { type: 'text', list: 'hub-target-models', spellcheck: false });
@@ -632,35 +1057,49 @@ const AIHub = {
     });
   },
 
-  // ─── Luồng đi (Sankey) ─────────────────────────────────────────────────
-  flowCard() {
+  // ─── Usage: Statistics (Luồng đi) ─────────────────────────────────────
+  // Bộ lọc một hàng ở trên cùng, áp cho cả ô số liệu lẫn biểu đồ Luồng đi bên dưới.
+  statsPage() {
     const tabs = [['n', 'Turns'], ['tokens', 'Tokens'], ['cost', 'Cost']];
     const periods = [[1, 'Today'], [7, '7 days'], [30, '30 days'], [0, 'All']];
-    return h('section.hub-card',
-      h('div.hub-card-head.row',
-        h('div', h('h2', 'Flow'),
-          h('p.muted', 'Every Claude Code turn flows through a router (or the task table), into a task, then to the model that answered. Thicker bands mean more. Judge turns get one extra column: the task the judge picked. The router is recorded with each turn, so reassigning a project does not change past numbers.')),
-        h('div.hub-tabs', tabs.map(([k, l]) => h('button', { class: k === this.metric ? 'on' : null, onclick: (e) => { this.metric = k; this.pickTab(e.currentTarget); this.drawFlow(); } }, l))),
-      ),
-      h('div.flow-bar',
-        h('div.hub-tabs.small', periods.map(([d, l]) => h('button', { class: d === this.days ? 'on' : null, onclick: (e) => { this.days = d; this.pickTab(e.currentTarget); this.loadReport(); } }, l))),
+    return [
+      this.pageHead('Statistics', 'Where Claude Code turns, tokens and estimated cost went. Turns are recorded when they go through the router\'s proxy.'),
+      h('div.stat-filters',
+        h('div.hub-tabs', { role: 'group', 'aria-label': 'Period' }, periods.map(([d, l]) => h('button', { class: d === this.days ? 'on' : null, onclick: (e) => { this.days = d; this.pickTab(e.currentTarget); this.loadReport(); } }, l))),
         h('select#flow-project', { title: 'Filter by project', onchange: (e) => { this.project = e.target.value; this.loadReport(); } }),
-        h('div#flow-total.muted'),
-        h('span.grow'),
-        h('button.ghost', { onclick: () => this.loadReport() }, icon('restart'), 'Reload'),
-        h('button.ghost', { onclick: async () => {
-          if (!(await confirmBox('Delete usage data?', 'Deletes every turn recorded in usage.db on this machine.', 'Delete', true))) return;
-          await window.menorah.hubReportClear(); this.loadReport();
-        } }, 'Delete data'),
+        h('div.stat-actions',
+          h('button.ghost', { onclick: () => this.loadReport() }, icon('restart'), 'Reload'),
+          h('button.ghost', { onclick: async () => {
+            if (!(await confirmBox('Delete usage data?', 'Deletes every turn recorded in usage.db on this machine.', 'Delete', true))) return;
+            await window.menorah.hubReportClear(); this.loadReport();
+          } }, 'Delete data')),
       ),
-      h('div#flow-chart.flow-chart'),
-      h('div.flow-legend',
-        h('span', h('i.sw.claude'), 'Answered by Claude'), h('span', h('i.sw.prov'), 'Answered by another provider'), h('span', h('i.sw.none'), NOT_RECORDED)),
-    );
+      h('div#stat-body',
+        h('div#stat-kpis'),
+        h('section.hub-card',
+          h('div.hub-card-head.row',
+            h('div', h('h2', 'Flow'),
+              h('p.muted', 'Every Claude Code turn flows through a router (or the task table), into a task, then to the model that answered. Thicker bands mean more. Judge turns get one extra column: the task the judge picked. The router is recorded with each turn, so reassigning a project does not change past numbers.')),
+            h('div.hub-tabs', { role: 'group', 'aria-label': 'Measure' }, tabs.map(([k, l]) => h('button', { class: k === this.metric ? 'on' : null, onclick: (e) => { this.metric = k; this.pickTab(e.currentTarget); this.drawFlow(); } }, l))),
+          ),
+          h('div#flow-chart.flow-chart'),
+          h('div.flow-legend',
+            h('span', h('i.sw.claude'), 'Answered by Claude'), h('span', h('i.sw.prov'), 'Answered by another provider'), h('span', h('i.sw.none'), NOT_RECORDED)),
+        ),
+      ),
+    ];
   },
 
+  // Tải lại báo cáo theo bộ lọc. Trong lúc chờ, số liệu cũ mờ đi chứ không bị xóa (không nhảy layout);
+  // lần tải cũ về sau lần mới thì bỏ.
   async loadReport() {
-    try { this.report = await window.menorah.hubReport(this.days, this.project); } catch (e) { this.report = { error: errText(e) }; }
+    const seq = ++this.reportSeq;
+    $('#stat-body')?.classList.add('busy');
+    let rep;
+    try { rep = await window.menorah.hubReport(this.days, this.project); } catch (e) { rep = { error: errText(e) }; }
+    if (seq !== this.reportSeq) return;
+    this.report = rep;
+    $('#stat-body')?.classList.remove('busy');
     this.drawFlow();
   },
 
@@ -682,9 +1121,11 @@ const AIHub = {
       const v = this.metric === 'n' ? f.n : this.metric === 'tokens' ? f.tokens || 0 : f.cost || 0;
       if (!(v > 0)) continue;
       const kind = !f.router ? 'none' : f.provider === 'anthropic' ? 'claude' : 'prov';
+      // Lượt của sub agent đặt tên: cột task là tên người dùng đặt, không tra bảng task, không có cột chấm.
+      const named = f.router === 'agents';
       const nodes = ['Claude Code', HUB_ROUTER_LABEL[f.router] || NOT_RECORDED,
-        f.router ? this.taskName(f.task) : NOT_RECORDED, f.model || 'unknown model'];
-      if (f.task === 'judge') nodes.push(f.judged ? this.taskName(f.judged) : 'No task picked');
+        !f.router ? NOT_RECORDED : named ? f.task || 'Unnamed sub agent' : this.taskName(f.task), f.model || 'unknown model'];
+      if (f.task === 'judge' && !named) nodes.push(f.judged ? this.taskName(f.judged) : 'No task picked');
       out.push({ nodes, kind, v });
     }
     return out;
@@ -695,14 +1136,12 @@ const AIHub = {
     if (!host || !this.report) return;
     host.innerHTML = '';
     this.fillProjectFilter();
-    const tot = $('#flow-total');
-    if (this.report.error) { host.append(h('div.flow-empty', this.report.error)); return; }
-    const t = this.report.total || {};
-    const subs = (this.report.subagents || []).map((x) => `${x.agent_type || 'unknown'} ${fmtInt(x.n)}`).join(', ');
-    if (tot) tot.textContent = `${fmtInt(t.n)} turns · ${fmtTok((t.input || 0) + (t.output || 0) + (t.cacheRead || 0) + (t.cacheWrite || 0))} tokens · ${fmtUsd(t.cost)} estimated${subs ? ` · subagents caught: ${subs}` : ''}`;
+    const kpis = $('#stat-kpis');
+    if (this.report.error) { kpis?.replaceChildren(); host.append(h('div.flow-empty', this.report.error)); return; }
+    kpis?.replaceChildren(this.kpis(this.report, true));
     const paths = this.flowPaths();
     if (!paths.length) {
-      host.append(h('div.flow-empty', this.st.router.enabled ? 'No turns in this period. Open (or reopen) a Claude Code session on the canvas of a project with a router to start recording.' : 'No data yet. Turn on the Inference Router and assign a router to a project in AI Hub, then open a Claude Code session on that project\'s canvas.'));
+      host.append(h('div.flow-empty', this.st.router.enabled ? 'No turns in this period. Open (or reopen) a Claude Code session on the canvas of a project with a router to start recording.' : 'No data yet. Turn on the Inference Router, then open a Claude Code session on a project\'s canvas. Projects use the default router unless you pick another under Projects.'));
       return;
     }
     const fmt = this.metric === 'n' ? fmtInt : this.metric === 'tokens' ? fmtTok : fmtUsd;
@@ -795,4 +1234,4 @@ const AIHub = {
   },
 };
 
-window.addEventListener('resize', debounce(() => { if (!$('#view-hub')?.hidden && AIHub.tab === 'stats') AIHub.drawFlow(); }, 150));
+window.addEventListener('resize', debounce(() => { if (!$('#view-hub')?.hidden && AIHub.section === 'stats') AIHub.drawFlow(); }, 150));

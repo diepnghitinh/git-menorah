@@ -1,10 +1,10 @@
-// AI Hub — Nhà cung cấp AI (Settings) và Inference Router, chạy ở tiến trình chính.
+// AI Hub — Nhà cung cấp AI và Inference Router, chạy ở tiến trình chính.
 //
 // Học theo Inference Router của developer-portal (gateway/src/inference-router.ts, route.ts):
-//   - Proxy cục bộ 127.0.0.1:<cổng ngẫu nhiên>/t/<mã>/p/<project>. Bật router và gán router cho project
-//     thì phiên Claude Code mở từ canvas của project đó chạy với `--settings` trỏ ANTHROPIC_BASE_URL về
+//   - Proxy cục bộ 127.0.0.1:<cổng ngẫu nhiên>/t/<mã>/p/<project>. Bật router thì phiên Claude Code mở từ canvas của project đó chạy với `--settings` trỏ ANTHROPIC_BASE_URL về
 //     đây; proxy chuyển tiếp nguyên vẹn tới gốc thật (ANTHROPIC_BASE_URL trong ~/.claude/settings.json,
-//     biến môi trường, hoặc api.anthropic.com). Project chưa gán router thì chạy thẳng như cũ.
+//     biến môi trường, hoặc api.anthropic.com). Project chưa gán dùng router mặc định (Software
+//     Engineering); project chọn "không router" thì chỉ dùng cấu hình sub agent, còn lại chạy thẳng.
 //   - Mỗi lượt /v1/messages được xếp đường đi: "Bảng Tác vụ" (vòng chính, việc phụ, Explore, kiểm tra
 //     an toàn) hoặc router của project ("Software Engineering" / "AI Engineer") — subagent khác Explore đi
 //     chấm: model chấm đọc đề bài, xếp vào một task của router. Kết quả chấm dính theo subagent.
@@ -13,6 +13,9 @@
 //   - Task có model Claude riêng thì lượt của subagent gửi model đó; Anthropic từ chối (model không
 //     nhận tham số của lượt) thì gửi lại model Claude Code chọn. Đích ở nhà cung cấp khác mới được
 //     ghi nhận: lượt vẫn chạy bằng Claude cho tới khi có lớp dịch giao thức.
+//   - Ưu tiên: 1. router, 2. sub agent. Sub agent đặt tên theo project (cả 'outside') chỉ áp dụng khi project
+//     không có router: subagent trùng tên (không phân biệt hoa thường, kể cả Explore) chạy model Claude đặt
+//     cho tên đó, không đi chấm.
 //   - Mỗi lượt (kể cả lượt chấm) ghi một dòng vào SQLite userData/ai-hub/usage.db — báo cáo Luồng đi.
 //   - Tùy chọn: ghi ANTHROPIC_BASE_URL trong ~/.claude/settings.json trỏ về proxy (đường /g) để Claude Code
 //     chạy ngoài app cũng đi router. Tệp gốc được sao lưu cạnh nó; Restore trả lại đúng tệp đó. Khi đã cài,
@@ -39,8 +42,15 @@ const JUDGE_MAX_TOKENS = 512;
 const MIN_CONFIDENCE = 0.5;          // Jev chắc dưới mức này = không khớp (như ROUTER_MIN_CONFIDENCE)
 const VERDICT_CACHE = 2000;
 const PROMPT_HEAD = 1200, PROMPT_TAIL = 800;
-const DIRECT = 'direct';          // router ghi cho lượt đi thẳng (project chưa gán router)
+const DIRECT = 'direct';          // router ghi cho lượt đi thẳng (project không có router)
 const OUTSIDE = 'outside';        // "project" của lượt từ Claude Code ngoài app (qua settings.json)
+const NONE = 'none';              // project chọn "không router": chỉ dùng cấu hình sub agent
+const DEFAULT_ROUTER = 'se';      // router của project chưa gán (Software Engineering)
+const AGENTS = 'agents';          // router ghi cho lượt của sub agent đặt tên trong project (model theo tên, không chấm)
+const AGENT_NAME_RE = /^[\w.:-]{1,64}$/;   // đúng bộ chữ còn lại sau khi lọc x-claude-code-agent-type
+const AGENTS_MAX = 50;            // sub agent đặt tên tối đa mỗi project
+// Subagent có sẵn của Claude Code — gợi ý khi đặt tên (agent tự viết nằm trong .claude/agents).
+const BUILTIN_AGENTS = ['general-purpose', 'Explore', 'Plan', 'claude-code-guide', 'statusline-setup'];
 const PROXY_URL_RE = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/t\//;
 // Hook SubagentStart (theo developer-portal/claude/install.mjs): subagent có sẵn của Claude Code.
 // Matcher đúng chữ, không dùng regex. Hook khác trong SubagentStart (developer-portal, nodeterm…) giữ nguyên.
@@ -227,6 +237,17 @@ function lastUserPrompt(body) {
 function userTexts(messages) {
   return (Array.isArray(messages) ? messages : []).filter((m) => asRecord(m).role === 'user').map(messageText).join('\n');
 }
+// Tên các agent tự viết của Claude Code: trường name trong frontmatter của <dir>/*.md.
+function agentFiles(dir) {
+  let files;
+  try { files = fs.readdirSync(dir).filter((f) => f.endsWith('.md')).slice(0, 200); } catch { return []; }
+  return files.map((f) => {
+    let text = '';
+    try { text = fs.readFileSync(path.join(dir, f), 'utf8').slice(0, 8192); } catch {}
+    const front = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] || '';
+    return (/^name:[ \t]*["']?([^"'\r\n]*?)["']?[ \t]*$/m.exec(front)?.[1] || '').trim();
+  }).filter(Boolean);
+}
 
 // ─── Xếp đường đi của một lượt (theo route.ts của gateway) ─────────────────
 const EXPLORE_SIGNATURE = /file search specialist for Claude Code/i;
@@ -242,6 +263,7 @@ const agentTool = (body) => (Array.isArray(body.tools) ? body.tools : []).map((t
 
 // → { router: 'tasks', task, safeguards? } | { router: 'active', agentType } | { router: 'active', task: 'unclassified' }
 // 'active' = router gán cho project của phiên (Software Engineering / AI Engineer), onMessages điền vào.
+// Lượt subagent (trừ kiểm tra an toàn) mang thêm `agent`: tên subagent để khớp sub agent đặt tên ('' = không rõ).
 // Claude Code ≥ 2.1.31x gắn `safeguards` (cyber safeguards của Anthropic) vào cả lượt main loop:
 // trường này không có nghĩa là lượt kiểm tra an toàn, chỉ đánh dấu để không đưa lượt sang chấm.
 function classify(headers, body) {
@@ -264,12 +286,13 @@ function classifyTurn(headers, body) {
   if (subagent && SAFETY_SIGNATURES.some((re) => re.test(system))) return { router: 'tasks', task: 'safety' };
 
   if (subagent) {
-    if (agentType.toLowerCase() === 'explore' || (!agentType && EXPLORE_SIGNATURE.test(system))) return { router: 'tasks', task: 'explore' };
+    const agent = agentType.replace(/[^\w.:-]/g, '').slice(0, 64);
+    if (agentType.toLowerCase() === 'explore' || (!agentType && EXPLORE_SIGNATURE.test(system))) return { router: 'tasks', task: 'explore', agent: agent || 'Explore' };
     const tools = Array.isArray(body.tools) ? body.tools : [];
     // Công cụ chạy phía Anthropic (web_search…) và structured output: nhà cung cấp khác không hiểu.
     if (tools.some((t) => asRecord(t).input_schema == null)
-      || asRecord(body.output_config).format !== undefined || body.output_format !== undefined) return { router: 'active', task: 'unclassified' };
-    return { router: 'active', agentType: agentType.replace(/[^\w.:-]/g, '').slice(0, 64) || 'general-purpose' };
+      || asRecord(body.output_config).format !== undefined || body.output_format !== undefined) return { router: 'active', task: 'unclassified', agent };
+    return { router: 'active', agentType: agent || 'general-purpose', agent };
   }
   return { router: 'tasks', task: small ? 'small' : 'main' };
 }
@@ -284,7 +307,13 @@ function createStore(dir) {
   cfg.router = { enabled: false, safety: false, main: 'off', advisor: ADVISOR_MODEL, upstream: '', judge: { provider: 'claude', model: 'claude-haiku-4-5' }, tasks: {}, ...asRecord(cfg.router) };
   if (!MAIN_MODES.includes(cfg.router.main)) cfg.router.main = cfg.router.main === true ? 'judge' : 'off';   // bản thử: công tắc bật/tắt
   cfg.router.projects = asRecord(cfg.router.projects);   // projectId → id router
-  cfg.router.global ??= null;                             // router cho Claude Code ngoài app
+  cfg.router.agents = asRecord(cfg.router.agents);       // projectId → [{ name, claude }]: sub agent đặt tên, model theo tên
+  for (const [pid, list] of Object.entries(cfg.router.agents)) {
+    cfg.router.agents[pid] = (Array.isArray(list) ? list : []).filter((a) => typeof asRecord(a).name === 'string');
+    if (!cfg.router.agents[pid].length) delete cfg.router.agents[pid];
+  }
+  cfg.router.global ??= null;                             // router cho Claude Code ngoài app (null = router mặc định)
+  if (cfg.router.default === undefined) cfg.router.default = DEFAULT_ROUTER;   // router của project chưa gán; null = không router
   cfg.proxy = asRecord(cfg.proxy);                        // { port, token } cố định
   cfg.install ??= null;                                   // đã ghi ~/.claude/settings.json
   cfg.hook ??= null;                                      // đã gắn hook SubagentStart vào ~/.claude/settings.json
@@ -357,6 +386,11 @@ function openDb(dir) {
     // Project của phiên theo lượt gần nhất đã ghi — hook không biết phiên mở từ canvas nào.
     projectOfSession(session) {
       return db.prepare('SELECT project FROM turns WHERE session = ? AND project IS NOT NULL ORDER BY ts DESC LIMIT 1').get(session)?.project || null;
+    },
+    // Tên subagent đã gặp trong project (hook SubagentStart + lượt đã ghi) — gợi ý khi đặt tên sub agent.
+    agentTypes(project, since) {
+      return db.prepare(`SELECT agent_type AS name FROM subagents WHERE project = ? AND ts >= ? AND agent_type IS NOT NULL
+        UNION SELECT agent_type FROM turns WHERE project = ? AND ts >= ? AND agent_type IS NOT NULL`).all(project, since, project, since).map((x) => x.name);
     },
     record(r) {
       try {
@@ -591,8 +625,8 @@ function createHub({ app, handle, log = () => {}, projects = () => [] }) {
 
   // ─── Hook SubagentStart ────────────────────────────────────────────────
   // Input của Claude Code: { session_id, cwd, hook_event_name, agent_id, agent_type }. Trả lời là stdout của hook.
-  function subagentContext(agentType, router) {
-    if (!router || agentType.toLowerCase() !== 'general-purpose') return null;
+  function subagentContext(agentType, router, project) {
+    if (!router || agentType.toLowerCase() !== 'general-purpose') return null;   // có router thì sub agent đặt tên không áp dụng
     return `Git Menorah Inference Router (${router.name}) runs this subagent: a judge reads the task you were given and picks the Claude model for that kind of task. Stay on that one task. If the work turns into a different kind of task, finish what you have and report back, so the parent can start a new subagent for it.`;
   }
   function projectOfHook(ev) {
@@ -615,7 +649,7 @@ function createHub({ app, handle, log = () => {}, projects = () => [] }) {
       if (caught.size > CAUGHT_MAX) caught.delete(caught.keys().next().value);
     }
     db?.recordSubagent({ session: typeof ev.session_id === 'string' ? ev.session_id.slice(0, 64) : '', project, agentId, agentType });
-    const context = subagentContext(agentType, routerOf(project));
+    const context = subagentContext(agentType, routerOf(project), project);
     if (!context) { res.writeHead(204).end(); return; }
     res.writeHead(200, { 'content-type': 'application/json' })
       .end(JSON.stringify({ hookSpecificOutput: { hookEventName: 'SubagentStart', additionalContext: context } }));
@@ -640,28 +674,37 @@ function createHub({ app, handle, log = () => {}, projects = () => [] }) {
     // (subagent vẫn đi chấm). Phiên không có công cụ mở subagent thì không giao được: đi thẳng như thường.
     const adviseTool = !!router && route.task === 'main' && r.main === 'advise' ? agentTool(body) : null;
     if (adviseTool) Object.assign(route, { router: 'active', task: ADVISOR_TASK });
-    // Project chưa gán router: đi thẳng, không chấm, vẫn ghi để báo cáo thấy lượt.
-    if (!router) Object.assign(route, { router: DIRECT, task: route.task || 'subagent' });
+    // Ưu tiên: 1. router của project, 2. sub agent đặt tên. Project không có router: subagent trùng tên
+    // một sub agent đặt trong project chạy model theo tên, không chấm — cả Explore.
+    const named = !router && namedAgent(project, route.agent);
+    if (named) Object.assign(route, { router: AGENTS, task: named.name, agentType: null });
+    // Không router, không sub agent khớp: đi thẳng, không chấm, vẫn ghi để báo cáo thấy lượt.
+    if (!router && !named) Object.assign(route, { router: DIRECT, task: route.task || 'subagent' });
     if (route.router === 'active') route.router = router.id;
-    const row = { project, router: route.router, task: route.task, agentType: route.agentType, session: headerOf(req.headers, 'x-claude-code-session-id') };
-    let send = raw, retry = null;
+    const row = { project, router: route.router, task: route.task, agentType: route.agentType || route.agent, session: headerOf(req.headers, 'x-claude-code-session-id') };
+    let send = raw, retry = null, claude = null;
     if (adviseTool) {
       send = Buffer.from(JSON.stringify(adviseBody(body, router, adviseTool, r.advisor)));
       row.outcome = 'advise';
       // Anthropic từ chối (model advisor không nhận tham số của lượt…): gửi lại đúng request Claude Code gửi.
       retry = () => { row.outcome = 'advise_fallback'; forward(req, res, { pathAndQuery, body: raw, onDone: done }); };
     }
+    if (named) {
+      row.outcome = 'named';
+      claude = named.claude;
+    }
     if (router && route.agentType) {
       const prompt = safety || main ? lastUserPrompt(body) : taskPrompt(body);
       const v = prompt ? await verdictFor(router, route.agentType, prompt, req.headers, project) : { task: null, outcome: 'no_match' };
       row.task = v.task || 'unmatched';
       row.outcome = v.outcome;
-      const conf = v.task ? r.tasks[v.task] : null;
-      if (conf?.claude && conf.claude !== body.model) {
-        send = Buffer.from(JSON.stringify({ ...body, model: conf.claude }));
-        row.outcome = 'claude_model';
-        retry = () => { row.outcome = 'claude_fallback'; forward(req, res, { pathAndQuery, body: raw, onDone: done }); };
-      }
+      claude = v.task ? r.tasks[v.task]?.claude : null;
+    }
+    // Model Claude riêng (của sub agent đặt tên, hoặc của task chấm được). Anthropic từ chối thì gửi lại model Claude Code chọn.
+    if (claude && claude !== body.model) {
+      send = Buffer.from(JSON.stringify({ ...body, model: claude }));
+      row.outcome = 'claude_model';
+      retry = () => { row.outcome = 'claude_fallback'; forward(req, res, { pathAndQuery, body: raw, onDone: done }); };
     }
     const done = (status, u) => {
       const usage = u || { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
@@ -673,11 +716,20 @@ function createHub({ app, handle, log = () => {}, projects = () => [] }) {
     forward(req, res, { pathAndQuery, body: send, onDone: done, retry });
   }
 
-  // Router của project, đọc theo từng lượt: tắt router hoặc bỏ gán thì phiên đang chạy đi thẳng ngay lượt sau.
+  // Router của project, đọc theo từng lượt: tắt router hoặc chọn "không router" thì phiên đang chạy đi thẳng ngay lượt sau.
+  // Project chưa gán dùng router mặc định; NONE = không router (chuyển sang cấu hình sub agent).
   function routerOf(project) {
     const r = store.cfg.router;
-    const id = !r.enabled || !project ? null : project === OUTSIDE ? r.global : r.projects[project];
+    if (!r.enabled || !project) return null;
+    const pick = project === OUTSIDE ? r.global : r.projects[project];
+    const id = pick === NONE ? null : pick || r.default;
     return ROUTERS.find((d) => d.id === id) || null;
+  }
+  // Sub agent đặt tên trong project trùng tên subagent của lượt (không phân biệt hoa thường). Router tắt thì không khớp.
+  function namedAgent(project, name) {
+    const r = store.cfg.router;
+    const list = r.enabled && project && name ? r.agents[project] : null;
+    return (Array.isArray(list) && list.find((a) => a.name.toLowerCase() === name.toLowerCase())) || null;
   }
 
   function onRequest(req, res) {
@@ -730,7 +782,7 @@ function createHub({ app, handle, log = () => {}, projects = () => [] }) {
     if (store.cfg.hook) writeHookScript();
   }
   // Mỗi project một tệp settings: đường proxy mang id project để lượt biết đi router nào.
-  // Project không gán router cũng nhận tệp: đi thẳng qua proxy và vẫn được ghi (router 'direct') —
+  // Project không có router cũng nhận tệp: đi thẳng qua proxy và vẫn được ghi (router 'direct') —
   // không có tệp thì phiên ăn theo settings.json (router của Claude Code ngoài app) hoặc không hiện trong báo cáo.
   function settingsFor(project) {
     if (!server || !/^[\w-]{1,64}$/.test(project || '') || project === OUTSIDE) return null;
@@ -829,7 +881,7 @@ function createHub({ app, handle, log = () => {}, projects = () => [] }) {
     const url = `http://127.0.0.1:${port}/t/${token}/hook/subagent-start`;
     const text = `#!/bin/sh
 # Git Menorah — hook SubagentStart (Explore, general-purpose): báo subagent mới về AI Hub.
-# Cài và gỡ trong Git Menorah → AI Hub → Where routers apply. Ghi lại mỗi khi cổng proxy đổi.
+# Cài và gỡ trong Git Menorah → AI Hub → Proxy & hooks. Ghi lại mỗi khi cổng proxy đổi.
 curl -sf -m 3 -X POST -H 'content-type: application/json' --data-binary @- '${url}' 2>/dev/null || true
 `;
     fs.mkdirSync(path.dirname(hookFile), { recursive: true });
@@ -948,7 +1000,7 @@ curl -sf -m 3 -X POST -H 'content-type: application/json' --data-binary @- '${ur
       }),
       routers: ROUTERS,
       claudeModels: CLAUDE_MODELS,
-      router: { enabled: !!r.enabled, safety: !!r.safety, main: r.main, advisor: r.advisor, upstream: r.upstream, judge: r.judge, tasks: r.tasks, projects: r.projects, global: r.global },
+      router: { enabled: !!r.enabled, safety: !!r.safety, main: r.main, advisor: r.advisor, upstream: r.upstream, judge: r.judge, tasks: r.tasks, projects: r.projects, agents: r.agents, global: r.global, default: r.default },
       claudeConfig: claudeConfig(),
       hookConfig: hookConfig(),
       projects: projectList(),
@@ -1016,10 +1068,26 @@ curl -sf -m 3 -X POST -H 'content-type: application/json' --data-binary @- '${ur
     if (x && 'advisor' in x) r.advisor = /^claude-[a-z0-9.-]{1,80}$/.test(x.advisor || '') ? x.advisor : null;
     for (const [pid, rid] of Object.entries(asRecord(x?.projects))) {
       if (!/^[\w-]{1,64}$/.test(pid) || pid === OUTSIDE) continue;
-      if (ROUTERS.some((d) => d.id === rid)) r.projects[pid] = rid;
-      else delete r.projects[pid];
+      if (rid === NONE || ROUTERS.some((d) => d.id === rid)) r.projects[pid] = rid;
+      else delete r.projects[pid];   // bỏ gán: dùng router mặc định
     }
-    if (x && 'global' in x) r.global = ROUTERS.some((d) => d.id === x.global) ? x.global : null;
+    // Sub agent đặt tên: mỗi lần lưu thay cả danh sách của một project (cả 'outside' = Claude Code ngoài app).
+    // Tên trùng (không phân biệt hoa thường) bị từ chối.
+    for (const [pid, list] of Object.entries(asRecord(x?.agents))) {
+      if (pid !== OUTSIDE && !projectList().some((p) => p.id === pid)) continue;
+      if ((Array.isArray(list) ? list : []).length > AGENTS_MAX) throw new Error(`A project can have up to ${AGENTS_MAX} sub agents`);
+      const out = [];
+      for (const a of Array.isArray(list) ? list : []) {
+        const name = String(asRecord(a).name || '').trim();
+        if (!AGENT_NAME_RE.test(name)) throw new Error(`"${name.slice(0, 40)}" can't be a sub agent name: use letters, digits and - _ . : only, up to 64 characters`);
+        if (out.some((b) => b.name.toLowerCase() === name.toLowerCase())) throw new Error(`This project already has a sub agent named ${name}`);
+        out.push({ name, claude: /^claude-[a-z0-9.-]{1,80}$/.test(a.claude || '') ? a.claude : null });
+      }
+      if (out.length) r.agents[pid] = out;
+      else delete r.agents[pid];
+    }
+    if (x && 'global' in x) r.global = x.global === NONE || ROUTERS.some((d) => d.id === x.global) ? x.global : null;
+    if (x && 'default' in x) r.default = ROUTERS.some((d) => d.id === x.default) ? x.default : null;
     if (typeof x?.upstream === 'string') {
       const u = x.upstream.trim();
       if (u && !/^https?:\/\/[^\s/]+/.test(u)) throw new Error('The upstream URL must start with http(s)://');
@@ -1027,7 +1095,7 @@ curl -sf -m 3 -X POST -H 'content-type: application/json' --data-binary @- '${ur
     }
     if (x?.judge) {
       const provider = String(x.judge.provider || '');
-      if (provider !== 'claude' && !ready(provider)) throw new Error('Add this provider in Settings first');
+      if (provider !== 'claude' && !ready(provider)) throw new Error('Add this provider under AI Hub › Providers first');
       r.judge = { provider, model: String(x.judge.model || '').trim().slice(0, 120) || (provider === 'claude' ? 'claude-haiku-4-5' : store.cfg.providers[provider].model || providerDef(provider).model) };
       verdicts.clear();
     }
@@ -1043,6 +1111,23 @@ curl -sf -m 3 -X POST -H 'content-type: application/json' --data-binary @- '${ur
     store.save();
     if (r.enabled) await startProxy();
     return state();
+  });
+  // Tên gợi ý khi đặt tên sub agent cho project: agent tự viết (.claude/agents của project, rồi của người dùng),
+  // tên Claude Code đã dùng trong project 30 ngày qua, rồi subagent có sẵn. Mỗi tên một lần, không phân biệt hoa thường.
+  handle('ws:hub-agent-names', (e, project) => {
+    const p = project === OUTSIDE ? { id: OUTSIDE, cwd: '' } : projectList().find((x) => x.id === project);
+    if (!p) return [];
+    let seen = [];
+    try { seen = db?.agentTypes(p.id, Date.now() - 30 * 86400e3) || []; } catch {}
+    const out = new Map();
+    const add = (names, source) => {
+      for (const name of names) if (AGENT_NAME_RE.test(name) && !out.has(name.toLowerCase())) out.set(name.toLowerCase(), { name, source });
+    };
+    if (p.cwd) add(agentFiles(path.join(p.cwd, '.claude', 'agents')), 'project');
+    add(agentFiles(path.join(path.dirname(claudeFile), 'agents')), 'user');
+    add(seen.filter((n) => n !== MAIN_AGENT && n !== SAFETY_AGENT), 'seen');
+    add(BUILTIN_AGENTS, 'builtin');
+    return [...out.values()];
   });
   handle('ws:hub-report', (e, days, project) => {
     if (!db) throw new Error(`Cannot open SQLite: ${dbError}`);

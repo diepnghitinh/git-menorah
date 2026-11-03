@@ -233,6 +233,23 @@ func handle(op string, a json.RawMessage) (any, error) {
 			out[x.NodeID] = keep
 		}
 		return out, nil
+	case "subagent-read":
+		var x struct {
+			NodeID    string `json:"nodeId"`
+			SessionID string `json:"sessionId"`
+			AgentID   string `json:"agentId"`
+			Offset    int64  `json:"offset"`
+		}
+		if err := json.Unmarshal(a, &x); err != nil {
+			return nil, err
+		}
+		f := subagentFile(liveSessionID(x.NodeID, x.SessionID), x.AgentID)
+		if f == "" {
+			return map[string]any{"messages": []message{}, "offset": 0, "missing": true, "sessionId": x.AgentID}, nil
+		}
+		r := readTranscript(f, "subagent", x.Offset)
+		r["sessionId"] = x.AgentID // khung Chat đọc lại từ đầu khi id này đổi
+		return r, nil
 	case "agents", "notch":
 		var list []nodeRef
 		if err := json.Unmarshal(a, &list); err != nil {

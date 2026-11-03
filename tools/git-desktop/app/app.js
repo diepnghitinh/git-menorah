@@ -26,7 +26,8 @@ const app = {
 
     this.canvas = new Canvas({ info: this.info, onStatus: () => {}, onContextMenu: (e, at) => this.openNodeMenu(e, at) });
 
-    $$('.rail-btn').forEach((t) => t.addEventListener('click', () => this.setView(t.dataset.view)));
+    $$('.rail-btn[data-view]').forEach((t) => t.addEventListener('click', () => this.setView(t.dataset.view)));
+    $('#rail-settings').addEventListener('click', () => this.openSettings());
     $$('[data-new]').forEach((b) => b.addEventListener('click', () => this.newNode(b.dataset.new)));
     document.addEventListener('click', (e) => {
       if (!e.target.closest('#project-menu')) $('#project-menu').hidden = true;
@@ -73,12 +74,13 @@ const app = {
   // 'agents' (menu ⌘3, bản cũ) = màn Git mở sẵn tab Agents ở cột trái.
   setView(view) {
     const agents = view === 'agents';
-    if (view === 'stats') { AIHub.tab = 'stats'; view = 'hub'; }   // bản cũ: Statistics là mục riêng trên rail
-    if (!['canvas', 'git', 'hub', 'plugins', 'settings'].includes(view)) view = agents ? 'git' : 'canvas';
+    // Bản cũ: Statistics và Settings (nhà cung cấp AI) là mục riêng trên rail — giờ là mục của AI Hub.
+    if (view === 'stats' || view === 'settings') { AIHub.section = view === 'stats' ? 'stats' : 'providers'; view = 'hub'; }
+    if (!['canvas', 'git', 'hub', 'plugins'].includes(view)) view = agents ? 'git' : 'canvas';
     this.view = view;
     $$('.rail-btn').forEach((t) => t.classList.toggle('on', t.dataset.view === view));
-    for (const v of ['canvas', 'git', 'hub', 'plugins', 'settings']) $(`#view-${v}`).hidden = v !== view;
-    if (view === 'hub' || view === 'settings') AIHub.show(view);
+    for (const v of ['canvas', 'git', 'hub', 'plugins']) $(`#view-${v}`).hidden = v !== view;
+    if (view === 'hub') AIHub.show();
     if (view === 'plugins') Plugins.show();
     if (view === 'git' && !this.gitLoaded) {
       $('#git-frame').src = `${this.info.gitOrigin}/git.html?git=${encodeURIComponent(this.gitQuery)}`;
@@ -375,7 +377,7 @@ const app = {
     }
   },
 
-  // ─── Settings: Accounts · Terminal limits · Remote access ──────────────
+  // ─── Settings: Accounts · Terminal limits · Remote access · AI providers ─
   // One dialog with a tab per section. A pane renders into `body` and returns its cleanup.
   async openSettings(tab = 'accounts') {
     if (!$('#modal').hidden) return;
@@ -386,6 +388,7 @@ const app = {
         accounts: ['Accounts', (b) => this.accountsPane(b, close)],
         limits: ['Terminal limits', (b) => this.limitsPane(b, close)],
         remote: ['Remote access', (b) => this.remotePane(b, close)],
+        ai: ['AI providers', (b) => this.aiPane(b, close)],
       };
       const tabs = h('div.set-tabs', { role: 'tablist' });
       const body = h('div.set-body');
@@ -552,6 +555,16 @@ const app = {
     body.onkeydown = (e) => { if (e.key === 'Enter' && st.supported) { e.preventDefault(); save(); } };
     cpuIn.focus();
     return () => { clearInterval(poll); body.onkeydown = null; };
+  },
+
+  // AI providers live in AI Hub › Providers, next to the Inference Router that uses them. Older
+  // versions kept them behind the rail's Settings button, so this tab points the way.
+  aiPane(body, close) {
+    body.replaceChildren(
+      h('p', 'AI providers (OpenRouter, OpenAI, Gemini, DeepSeek or your own server) are set up in AI Hub › Providers, next to the Inference Router that uses them.'),
+      h('div.actions',
+        h('button', { onclick: () => close(false) }, 'Close'),
+        h('button.primary', { onclick: () => { close(false); AIHub.section = 'providers'; this.setView('hub'); } }, 'Open AI Hub › Providers')));
   },
 
   // A phone or another computer on the same network opens a web page served by the backend

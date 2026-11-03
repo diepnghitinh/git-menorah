@@ -35,6 +35,7 @@ contextBridge.exposeInMainWorld('menorah', {
 
   chatRead: (q) => ipcRenderer.invoke('ws:chat-read', q),
   subagents: (list) => ipcRenderer.invoke('ws:subagents', list),
+  subagentRead: (q) => ipcRenderer.invoke('ws:subagent-read', q),
   cache: () => ipcRenderer.invoke('ws:cache'),
 
   pathOf: (file) => { try { return webUtils.getPathForFile(file) || ''; } catch { return ''; } },
@@ -78,6 +79,7 @@ contextBridge.exposeInMainWorld('menorah', {
   hubProviderTest: (id) => ipcRenderer.invoke('ws:hub-provider-test', id),
   hubProviderRemove: (id) => ipcRenderer.invoke('ws:hub-provider-remove', id),
   hubRouterSave: (x) => ipcRenderer.invoke('ws:hub-router-save', x),
+  hubAgentNames: (project) => ipcRenderer.invoke('ws:hub-agent-names', project),
   hubReport: (days, project) => ipcRenderer.invoke('ws:hub-report', days, project),
   hubReportClear: () => ipcRenderer.invoke('ws:hub-report-clear'),
   hubUsage: (session) => ipcRenderer.invoke('ws:hub-usage', session),

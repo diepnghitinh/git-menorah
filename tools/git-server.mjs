@@ -207,13 +207,26 @@ let gitHistory = [];          // { t, repo, wt, title, ok, steps: [{ cmd, code, 
 const gitBusy = new Set();    // thư mục repo đang chạy lệnh ghi
 const gitRunning = new Map(); // thư mục repo → { cmd, step, of, phase, pct, line } của lệnh đang chạy
 
+// Worktree hay nối symlink vào chỗ của submodule (libs, schemas mượn từ cây chính để chạy thử).
+// git (thử trên 2.39.5) từ chối: `status` và `diff` không giới hạn đường dẫn chết với
+// "expected submodule path … not to be a symbolic link". Hai lệnh chỉ đọc đó chạy lại một lần
+// với diff.ignoreSubmodules=all — mất dòng con trỏ submodule, còn tệp thường vẫn đủ.
+const SUBMODULE_LINK_RE = /expected submodule path '.*' not to be a symbolic link/;
+const SUBMODULE_RETRY = new Set(['status', 'diff']);
+
 // `onErr` nhận stderr ngay khi git in ra (dòng tiến độ của --progress) — output đầy đủ vẫn trả ở cuối.
-function git(cwd, args, timeout = 15000, onErr = null) {
+async function git(cwd, args, timeout = 15000, onErr = null) {
+  const r = await gitExec(cwd, args, timeout, onErr);
+  if (r.ok || !SUBMODULE_RETRY.has(args[0]) || !SUBMODULE_LINK_RE.test(r.err)) return r;
+  return { ...(await gitExec(cwd, args, timeout, onErr, ['-c', 'diff.ignoreSubmodules=all'])), subLinked: true };
+}
+
+function gitExec(cwd, args, timeout, onErr, pre = []) {
   const env = PATH_CMDS.has(args[0]) ? GIT_ENV_LITERAL : GIT_ENV;
   return new Promise((done) => {
     let settled = false;
     const finish = (r) => { if (!settled) { settled = true; clearTimeout(guard); done(r); } };
-    const child = execFile('git', ['-C', cwd, '-c', 'core.quotepath=false', '-c', 'color.ui=never', ...args],
+    const child = execFile('git', ['-C', cwd, '-c', 'core.quotepath=false', '-c', 'color.ui=never', ...pre, ...args],
       { timeout, killSignal: 'SIGKILL', env, maxBuffer: 8 * 1024 * 1024 }, (e, so, se) =>
         finish({ ok: !e, code: e ? (e.killed ? 'timeout' : typeof e.code === 'number' ? e.code : 1) : 0, out: so || '', err: se || '' }));
     if (onErr) child.stderr.on('data', (d) => onErr(String(d)));

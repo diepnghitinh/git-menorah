@@ -4,6 +4,8 @@ package main
 // Chạy: cd agentd && GOTOOLCHAIN=local go test ./...
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -62,6 +64,7 @@ func TestPrettyModel(t *testing.T) {
 		"claude-opus-4-5-20251101": "Opus 4.5",
 		"claude-sonnet-4-20250514": "Sonnet 4",
 		"claude-fable-5-1":         "Fable 5.1",
+		"claude-fable-5-1[1m]":     "Fable 5.1",
 		"gpt-5-codex":              "gpt-5-codex",
 	} {
 		if got := prettyModel(in); got != want {
@@ -200,5 +203,64 @@ func TestPtyPeekNeverSpawns(t *testing.T) {
 	}
 	if getSession("no-such-node") != nil {
 		t.Fatal("ptyPeek không được tạo phiên")
+	}
+}
+
+// Sub agent: model lấy từ lượt gần nhất (bỏ <synthetic>), Asked chỉ có khi Inference Router đổi
+// model; transcript của nó (dòng nào cũng isSidechain) đọc ra đủ đề bài, bước và câu trả lời.
+func TestSubagentModelAndRead(t *testing.T) {
+	old := claudeProjects
+	claudeProjects = t.TempDir()
+	defer func() { claudeProjects = old }()
+	sid := "sess-sub-test"
+	proj := filepath.Join(claudeProjects, "-x")
+	dir := filepath.Join(proj, sid, "subagents")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write := func(name, body string) {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(proj, sid+".jsonl"), []byte("{}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	write("agent-a1.meta.json", `{"agentType":"code-reviewer","description":"Review web port"}`)
+	write("agent-a1.jsonl", strings.Join([]string{
+		`{"type":"user","isSidechain":true,"timestamp":"2026-10-29T10:00:00Z","message":{"role":"user","content":"Review the web port"}}`,
+		`{"type":"assistant","isSidechain":true,"requestedModel":"claude-opus-5-5","timestamp":"2026-10-29T10:00:05Z","message":{"model":"claude-sonnet-5-5","stop_reason":"tool_use","usage":{"input_tokens":100},"content":[{"type":"tool_use","id":"t1","name":"Read","input":{"file_path":"/tmp/a.go"}}]}}`,
+		`{"type":"user","isSidechain":true,"timestamp":"2026-10-29T10:00:06Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"package a"}]}}`,
+		`{"type":"assistant","isSidechain":true,"timestamp":"2026-10-29T10:00:07Z","message":{"model":"<synthetic>","content":[{"type":"text","text":"API Error"}]}}`,
+		`{"type":"assistant","isSidechain":true,"requestedModel":"claude-opus-5-5","timestamp":"2026-10-29T10:00:09Z","message":{"model":"claude-sonnet-5-5","stop_reason":"end_turn","usage":{"input_tokens":120},"content":[{"type":"text","text":"Looks good."}]}}`,
+	}, "\n")+"\n")
+	write("agent-b2.jsonl", `{"type":"assistant","isSidechain":true,"requestedModel":"claude-fable-5-1[1m]","timestamp":"2026-10-29T10:01:00Z","message":{"model":"claude-fable-5-1","stop_reason":"tool_use","content":[{"type":"tool_use","id":"t2","name":"Bash","input":{"command":"ls"}}]}}`+"\n")
+
+	got := map[string]subagent{}
+	for _, s := range subagents(sid) {
+		got[s.ID] = s
+	}
+	if a := got["a1"]; a.Model != "Sonnet 5.5" || a.Asked != "Opus 5.5" || a.State != "done" || a.Steps != 1 {
+		t.Errorf("a1 = %+v, muốn Sonnet 5.5 (xin Opus 5.5), done, 1 bước", a)
+	}
+	if b := got["b2"]; b.Model != "Fable 5.1" || b.Asked != "" || b.State != "running" {
+		t.Errorf("b2 = %+v, muốn Fable 5.1 đang chạy, không có Asked ([1m] vẫn là model đó)", b)
+	}
+
+	for _, bad := range []string{"", "../a1", "a1/../../x", "a1.jsonl"} {
+		if f := subagentFile(sid, bad); f != "" {
+			t.Errorf("subagentFile(%q) = %q, muốn rỗng", bad, f)
+		}
+	}
+	msgs, _ := readTranscript(subagentFile(sid, "a1"), "subagent", 0)["messages"].([]message)
+	roles := make([]string, len(msgs))
+	for i, m := range msgs {
+		roles[i] = m.Role
+	}
+	if want := []string{"user", "tool", "result", "assistant", "assistant"}; !reflect.DeepEqual(roles, want) {
+		t.Fatalf("roles = %v, muốn %v", roles, want)
+	}
+	if msgs[0].Text != "Review the web port" || msgs[1].Name != "Read" || msgs[4].Model != "claude-sonnet-5-5" {
+		t.Errorf("messages = %+v", msgs)
 	}
 }
