@@ -636,6 +636,11 @@
   .ex-it .nm{overflow:hidden;text-overflow:ellipsis;min-width:0}
   .ex-it .dir{color:var(--faint);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;min-width:0}
   .ex-it .mk{margin-left:auto;padding-left:6px;font:600 11px/1 var(--mono)}
+  .ex-it .gk-ic.bm{width:12px;height:12px;color:var(--warn);fill:currentColor;flex:none}
+  .ex-bmh .nm{font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--faint);font-weight:650}
+  .ex-bmh .mk{color:var(--faint);font-weight:500}
+  .ex-it.gone{opacity:.55} .ex-it.gone .nm{text-decoration:line-through}
+  .ex-bmsep{height:1px;background:var(--border);margin:4px 10px}
   .ex-it .dot{margin-left:auto;width:6px;height:6px;border-radius:50%;background:currentColor;flex:none}
   .ex-M{color:var(--warn)!important} .ex-U,.ex-A{color:var(--ok)!important} .ex-D,.ex-C{color:var(--danger)!important} .ex-R{color:var(--accent)!important}
   .ex-it.ex-D .nm{text-decoration:line-through}
@@ -996,6 +1001,7 @@ const GK_IC = {
   files: '<path d="M15 2H8a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7z"/><path d="M15 2v5h5"/><path d="M4 7v13a2 2 0 0 0 2 2h10"/>',
   ide: '<path d="m8 7-5 5 5 5"/><path d="m16 7 5 5-5 5"/><path d="m13.5 4-3 16"/>',
   graph: '<circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="12" r="2.5"/><path d="M6 8.5v7"/><path d="M8.3 7.2c4 1 7.4 2.3 7.6 4.3"/>',
+  star: '<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3l-5.6 2.9 1.1-6.2L3 9.6l6.2-.9z"/>',
   copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>',
 };
 const ic = (k, cls = '') => `<svg class="gk-ic ${cls}" viewBox="0 0 24 24" aria-hidden="true">${GK_IC[k]}</svg>`;
@@ -2538,6 +2544,19 @@ function gkRenderAll() { gkRenderBar(); gkRenderSide(); gkRenderGraph(); gkRende
 // theo dõi + tệp mới chưa bị .gitignore); giữa là tab tệp trên đĩa hoặc diff của tệp trong một commit;
 // phải là các commit chạm vào tệp đang mở, theo cả tên cũ khi đổi tên. Chỉ đọc, không sửa tệp.
 const GIT_EX = 'gitmenorah-git-ex';
+// Tệp đánh dấu (bookmark) nhớ theo repo — dùng chung mọi worktree vì đường dẫn là tương đối.
+const GIT_BM = 'gitmenorah-git-bm';
+const exBmList = () => (gitSel ? gkStored(GIT_BM, {})[gitSel.repo] || [] : []);
+const exBmHas = (p) => exBmList().includes(p);
+function exBmToggle(p) {
+  if (!gitSel) return;
+  const all = gkStored(GIT_BM, {}), cur = all[gitSel.repo] || [], had = cur.includes(p);
+  const next = had ? cur.filter((x) => x !== p) : [...cur, p];
+  if (next.length) all[gitSel.repo] = next; else delete all[gitSel.repo];
+  localStorage.setItem(GIT_BM, JSON.stringify(all));
+  toast(had ? 'Bookmark removed' : 'Bookmarked ' + exName(p));
+  exRenderSide();
+}
 const EX = { key: '', seq: 0, files: null, xy: {}, cut: false, err: '', tree: null, dirMk: new Map(), open: new Set(), tabs: [], active: '', log: null, logFor: '', logBusy: false };
 const exQ = () => new URLSearchParams({ repo: gitSel.repo, wt: gitSel.wt || '' });
 const exName = (p) => p.slice(p.lastIndexOf('/') + 1);
@@ -2715,12 +2734,21 @@ function exRenderSide() {
   const cur = exFileOf(exActive());
   const ai = (p) => (gkTouched(p) ? `<span class="ai" title="Edited by the agent in the chat panel">${ic('sparkles')}</span>` : '');
   const pad = (d) => `style="padding-left:${10 + d * 14}px"`;
-  const fileRow = (p, d, withDir) => {
+  const bms = exBmList(), bmSet = new Set(bms);
+  const fileRow = (p, d, withDir, inBm) => {
     const m = exMark(EX.xy[p]);
     return `<div class="ex-it${m ? ' ex-' + m : ''}${p === cur ? ' on' : ''}" data-file="${esc(p)}" ${pad(d)} title="${esc(p)}">
-      <span style="width:12px;flex:none"></span>${ic('file')}<span class="nm">${esc(exName(p))}</span>${withDir && exDir(p) ? `<span class="dir">${esc(exDir(p))}</span>` : ''}${ai(p)}${m ? `<span class="mk">${m}</span>` : ''}</div>`;
+      <span style="width:12px;flex:none"></span>${ic('file')}<span class="nm">${esc(exName(p))}</span>${withDir && exDir(p) ? `<span class="dir">${esc(exDir(p))}</span>` : ''}${!inBm && bmSet.has(p) ? ic('star', 'bm') : ''}${ai(p)}${m ? `<span class="mk">${m}</span>` : ''}</div>`;
   };
   const out = [];
+  if (!q && bms.length) {
+    // Mục Bookmarks trên đầu cây. Tệp đã bị xoá/đổi tên vẫn hiện (gạch ngang) để gỡ bằng chuột phải.
+    const shut = !!gitUi.bmShut, have = new Set(EX.files);
+    out.push(`<div class="ex-it ex-bmh" data-bmsec ${pad(0)}>${ic('down', 'gk-tw' + (shut ? ' shut' : ''))}${ic('star', 'bm')}<span class="nm">Bookmarks</span><span class="mk">${bms.length}</span></div>`);
+    if (!shut) for (const p of bms) out.push(have.has(p) ? fileRow(p, 1, true, true)
+      : `<div class="ex-it gone" data-bmgone="${esc(p)}" ${pad(1)} title="${esc(p)} — no longer in this repository"><span style="width:12px;flex:none"></span>${ic('file')}<span class="nm">${esc(exName(p))}</span>${exDir(p) ? `<span class="dir">${esc(exDir(p))}</span>` : ''}</div>`);
+    out.push('<div class="ex-bmsep"></div>');
+  }
   if (q) {
     // Gõ để nhảy tới tệp: mọi từ phải có trong đường dẫn; khớp tên tệp xếp trước.
     const words = q.split(/\s+/);
@@ -2824,6 +2852,7 @@ function exTabMenu(e, id) {
     f && root && { label: 'Copy path', act: () => copy(join2(root, f), 'Path copied') },
     f && { label: 'Copy relative path', act: () => copy(f, 'Path copied') },
     f && { label: 'Reveal in explorer', act: reveal },
+    f && { label: exBmHas(f) ? 'Remove bookmark' : 'Add bookmark', act: () => exBmToggle(f) },
     f && MN.on && root && { label: 'Open terminal here', sub: exDir(f) || 'repository root', act: () => exTerminal(exDir(f) ? join2(root, exDir(f)) : root) },
   ]);
 }
@@ -3790,6 +3819,9 @@ $('gkEx').addEventListener('click', (e) => {
   if (close) { e.stopPropagation(); return exClose(close.dataset.close); }
   const tab = e.target.closest('[data-tab]');
   if (tab) { const t = exTabsAll().find((x) => x.id === tab.dataset.tab); return t && t.id !== EX.active && exShow(t); }
+  if (e.target.closest('[data-bmsec]')) { gitUi.bmShut = !gitUi.bmShut; gitSaveUi(); return exRenderSide(); }
+  const bg = e.target.closest('[data-bmgone]');
+  if (bg) return toast(`${bg.dataset.bmgone} is no longer in this repository — right-click to remove the bookmark`);
   const d = e.target.closest('[data-dir]');
   if (d) { const p = d.dataset.dir; EX.open.has(p) ? EX.open.delete(p) : EX.open.add(p); exSave(); return exRenderSide(); }
   const f = e.target.closest('[data-file]');
@@ -3812,6 +3844,14 @@ $('exTabs').addEventListener('dblclick', (e) => { const t = EX.tabs.find((x) => 
 $('exTabs').addEventListener('auxclick', (e) => { const tab = e.target.closest('[data-tab]'); if (tab && e.button === 1) exClose(tab.dataset.tab); });
 $('exTabs').addEventListener('contextmenu', (e) => { const tab = e.target.closest('[data-tab]'); if (tab) { e.preventDefault(); exTabMenu(e, tab.dataset.tab); } });
 $('exTree').addEventListener('contextmenu', (e) => {
+  const gone = e.target.closest('[data-bmgone]');
+  if (gone) { e.preventDefault(); const p = gone.dataset.bmgone; return gitMenu(e, [{ hd: p }, { label: 'Remove bookmark', act: () => exBmToggle(p) }]); }
+  if (e.target.closest('[data-bmsec]')) {
+    e.preventDefault();
+    return gitMenu(e, [{ hd: 'Bookmarks' }, { label: 'Remove all bookmarks', danger: true, act: () => {
+      const all = gkStored(GIT_BM, {}); delete all[gitSel?.repo]; localStorage.setItem(GIT_BM, JSON.stringify(all)); exRenderSide();
+    } }]);
+  }
   const row = e.target.closest('[data-dir], [data-file]');
   if (!row) return;
   e.preventDefault();
@@ -3819,6 +3859,7 @@ $('exTree').addEventListener('contextmenu', (e) => {
   const dir = isDir ? p : exDir(p), abs = (x) => (x ? join2(root, x) : root);
   gitMenu(e, [{ hd: p },
     !isDir && { label: 'Open', act: () => exOpen({ id: 'f:' + p, kind: 'file', path: p }, true) },
+    !isDir && { label: exBmHas(p) ? 'Remove bookmark' : 'Add bookmark', act: () => exBmToggle(p) },
     MN.on && root && { label: 'Open terminal here', sub: dir || 'repository root', act: () => exTerminal(abs(dir)) },
     '-',
     root && { label: 'Copy path', act: () => copy(abs(p), 'Path copied') },
