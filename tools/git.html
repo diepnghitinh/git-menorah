@@ -2851,8 +2851,9 @@ function exTabMenu(e, id) {
     t.kind === 'diff' && { label: 'Copy commit SHA', act: () => copy(t.sha, 'Commit SHA copied') },
     f && root && { label: 'Copy path', act: () => copy(join2(root, f), 'Path copied') },
     f && { label: 'Copy relative path', act: () => copy(f, 'Path copied') },
-    f && { label: 'Reveal in explorer', act: reveal },
+    f && { label: 'Reveal in sidebar', act: reveal },
     f && { label: exBmHas(f) ? 'Remove bookmark' : 'Add bookmark', act: () => exBmToggle(f) },
+    f && MN.on && root && { label: OS_REVEAL, act: () => exRevealOs(join2(root, f)) },
     f && MN.on && root && { label: 'Open terminal here', sub: exDir(f) || 'repository root', act: () => exTerminal(exDir(f) ? join2(root, exDir(f)) : root) },
   ]);
 }
@@ -3745,6 +3746,9 @@ function exRenderLog() {
 // ── Sự kiện chế độ Files ──
 for (const [k, i] of [['term', 'term'], ['reload', 'reload'], ['fold', 'fold']]) document.querySelector(`.ex-side [data-ex=${k}]`).innerHTML = ic(i);
 function exTerminal(cwd) { mnPost({ type: 'menorah:new-agent', agent: 'shell', cwd }); }
+// Mở trình quản lý tệp của hệ điều hành và chọn sẵn tệp/thư mục (app cha gọi shell.showItemInFolder).
+const OS_REVEAL = /^Mac/.test(navigator.platform) ? 'Reveal in Finder' : /^Win/.test(navigator.platform) ? 'Reveal in File Explorer' : 'Open containing folder';
+function exRevealOs(abs) { mnPost({ type: 'menorah:reveal', path: abs }); }
 $('gkEx').addEventListener('change', (e) => {
   const w = e.target.closest('[data-tlwt]');
   if (w && gitSel) gkSelect(gitSel.repo, w.value);
@@ -3860,6 +3864,7 @@ $('exTree').addEventListener('contextmenu', (e) => {
   gitMenu(e, [{ hd: p },
     !isDir && { label: 'Open', act: () => exOpen({ id: 'f:' + p, kind: 'file', path: p }, true) },
     !isDir && { label: exBmHas(p) ? 'Remove bookmark' : 'Add bookmark', act: () => exBmToggle(p) },
+    MN.on && root && { label: OS_REVEAL, act: () => exRevealOs(abs(p)) },
     MN.on && root && { label: 'Open terminal here', sub: dir || 'repository root', act: () => exTerminal(abs(dir)) },
     '-',
     root && { label: 'Copy path', act: () => copy(abs(p), 'Path copied') },
@@ -4665,6 +4670,7 @@ $('gkTree').addEventListener('contextmenu', (e) => {
       { label: 'Copy name', act: () => copy(name, 'Worktree name copied') },
       br !== 'detached' && { label: 'Copy branch name', act: () => copy(br, 'Branch name copied') },
       { label: 'Copy path', act: () => copy(path, 'Path copied') },
+      MN.on && path && { label: OS_REVEAL, act: () => exRevealOs(path) },
       '-',
       gkShipItem(w.dataset.wt, br),
       { label: br !== 'detached' ? `New worktree from ${br}…` : 'New worktree…', disabled: gitBusy || !!gitD.readOnly,

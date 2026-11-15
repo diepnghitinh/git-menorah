@@ -68,6 +68,13 @@ type session struct {
 	// canvas reset xterm lúc đó — dữ liệu đến trước sẽ mất.
 	gate     chan struct{}
 	gateOnce sync.Once
+
+	// Auto-accept (autoaccept.go)
+	autoMu    sync.Mutex
+	autoOn    bool
+	autoTail  string
+	autoLast  time.Time
+	autoCount atomic.Int64
 }
 
 func (s *session) openGate() { s.gateOnce.Do(func() { close(s.gate) }) }
@@ -89,6 +96,8 @@ type startOpts struct {
 	// Tệp settings thêm cho Claude Code (--settings): AI Hub trỏ ANTHROPIC_BASE_URL về Inference
 	// Router cục bộ. Cờ thắng `env` trong ~/.claude/settings.json, biến môi trường thì không.
 	Settings string `json:"settings"`
+	// Tự trả lời "Yes" cho hộp hỏi quyền (autoaccept.go).
+	AutoAccept bool `json:"autoAccept"`
 }
 
 var (
@@ -245,6 +254,12 @@ func ptyStart(o startOpts) (map[string]any, error) {
 		if o.Cols > 0 && o.Rows > 0 {
 			s.resize(o.Cols, o.Rows)
 		}
+		s.autoMu.Lock()
+		changed := s.autoOn != o.AutoAccept
+		s.autoMu.Unlock()
+		if changed {
+			s.setAutoAccept(o.AutoAccept)
+		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		return map[string]any{"buffer": string(s.buf), "sessionId": s.sessionID, "attached": len(s.buf) > 0, "started": false}, nil
@@ -275,6 +290,7 @@ func ptyStart(o startOpts) (map[string]any, error) {
 		nodeID: o.NodeID, agent: o.Agent, cwd: cwd, startedAt: nowMs(), proc: proc, sessionID: sid, cols: cols, rows: rows,
 		writes: make(chan []byte, 1024), done: make(chan struct{}), gate: make(chan struct{}),
 	}
+	s.autoOn = o.AutoAccept
 	sessMu.Lock()
 	sessions[o.NodeID] = s
 	sessMu.Unlock()
@@ -298,7 +314,7 @@ func ptyPeek(nodeID string) (map[string]any, error) {
 	defer s.mu.Unlock()
 	return map[string]any{
 		"buffer": string(s.buf), "total": s.total, "cols": s.cols, "rows": s.rows,
-		"sessionId": s.sessionID, "agent": s.agent,
+		"sessionId": s.sessionID, "agent": s.agent, "autoAccept": s.autoAcceptOn(),
 	}, nil
 }
 
@@ -364,6 +380,7 @@ func (s *session) run() {
 					if now := time.Now().UnixMilli(); now-s.lastIn.Load() > echoMs {
 						s.lastOut.Store(now)
 					}
+					s.autoCheck(c)
 					chunks <- c
 				}
 			}

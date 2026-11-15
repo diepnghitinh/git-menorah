@@ -137,6 +137,8 @@ function onAgentdEvent(m) {
   } else if (m.ev === 'session') {
     if (s) { s.sessionId = m.sessionId; broadcast(s, 'ws:pty-session', { nodeId: m.nodeId, sessionId: m.sessionId }); }
     if (remoteTaps.size) tapRemote({ t: 'session', nodeId: m.nodeId, sessionId: m.sessionId });
+  } else if (m.ev === 'auto-accept') {
+    if (s) broadcast(s, 'ws:pty-auto-accepted', { nodeId: m.nodeId, count: m.count });
   } else if (m.ev === 'alert') {
     for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('ws:limit-alert', m.msg);
   }
@@ -162,6 +164,8 @@ async function startSession(opts, sender) {
     sessionId: opts.sessionId || '', cols: opts.cols | 0, rows: opts.rows | 0,
     // Project được gán Inference Router (AI Hub) thì Claude Code gọi API qua proxy cục bộ.
     settings: opts.agent === 'claude' ? hub?.claudeSettings(projectOf(opts.nodeId, sender)) || '' : '',
+    // Tự trả lời "Yes" cho hộp hỏi quyền. Đường mở phiên không biết cờ (khung Chat của IDE) thì lấy cờ node đã lưu.
+    autoAccept: opts.agent !== 'shell' && (typeof opts.autoAccept === 'boolean' ? opts.autoAccept : !!allNodes().find((x) => x.node.id === opts.nodeId)?.node.autoAccept),
   });
   let s = sessions.get(opts.nodeId);
   if (!s) { s = { viewers: new Set(), sessionId: r.sessionId }; sessions.set(opts.nodeId, s); }
@@ -263,6 +267,24 @@ async function agentList() {
     title: node.title, agent: node.agent, sessionId: node.sessionId || '', cwd: path.resolve(node.cwd || project.cwd),
     status: info[node.id]?.status || 'stopped', last: info[node.id]?.last || '', subs: info[node.id]?.subs || 0,
   }));
+}
+
+// ─── Monitor (AI Hub › Monitor) ───────────────────────────────────────────
+// CPU / RAM của từng phiên (cả cây tiến trình dưới shell của phiên), agentd đo mỗi giây. Gọi
+// 'limits' cũng giữ agentd đo thêm 5 giây khi chưa đặt giới hạn — trang Monitor hỏi lại liên tục.
+async function agentUsage() {
+  const st = await agentd.call('limits');
+  const nodes = new Map(allNodes().map((x) => [x.node.id, x]));
+  const u = st.usage || {};
+  const list = (u.sessions || []).map((s) => {
+    const x = nodes.get(s.nodeId);
+    return {
+      ...s, top: s.top || [], title: x?.node.title || '', projectId: x?.project.id || '', projectName: x?.project.name || '',
+      canvasId: x?.canvas.id || '', canvasName: x?.canvas.name || '', tray: !x,   // không có trên canvas: khay Terminal tab Git
+    };
+  });
+  return { at: u.at || 0, cpu: u.cpu || 0, ramMb: u.ramMb || 0, procs: u.procs || 0, duty: u.duty ?? 1,
+    cores: st.cores, totalMb: st.totalMb, measured: process.platform !== 'win32', sessions: list };
 }
 
 // ─── Tai thỏ (notch) ───────────────────────────────────────────────────────
@@ -518,6 +540,7 @@ async function setup({ app, gitOrigin, api, settings }) {
     if (remoteTaps.size) tapRemote({ t: 'resize', nodeId, cols: cols | 0, rows: rows | 0 });
   });
   handle('ws:pty-kill', (e, nodeId) => { killNodes([nodeId]); return true; });
+  on('ws:pty-auto', (e, nodeId, on) => { if (sessions.has(nodeId)) agentd.send('pty-auto', { nodeId, on: !!on }); });
   on('ws:pty-detach', (e, nodeId) => { sessions.get(nodeId)?.viewers.delete(e.sender.id); });
 
   // Sub agent của các node Claude: { nodeId: [...] }. agentd bỏ sub agent đã xong quá 15 phút.
@@ -595,7 +618,13 @@ async function setup({ app, gitOrigin, api, settings }) {
     return null;
   });
   handle('ws:shots', () => recentShots());
-  handle('ws:reveal', (e, p) => { if (p && fs.existsSync(p)) shell.showItemInFolder(p); });
+  // Mở Finder (macOS) / File Explorer (Windows) và chọn sẵn tệp/thư mục. normalize: đường dẫn từ
+  // trang Git luôn dùng '/', Explorer trên Windows cần '\\'.
+  handle('ws:reveal', (e, p) => {
+    if (typeof p !== 'string' || !path.isAbsolute(p)) return;
+    const n = path.normalize(p);
+    if (fs.existsSync(n)) shell.showItemInFolder(n);
+  });
   // max: bề ngang tối đa (ô Ảnh vừa chụp 640, node ảnh trên canvas lớn hơn để zoom vẫn nét).
   handle('ws:thumb', async (e, p, max) => {
     if (!/\.(png|jpe?g|gif|webp)$/i.test(p || '')) return null;
@@ -608,6 +637,7 @@ async function setup({ app, gitOrigin, api, settings }) {
 
   // Agents
   handle('ws:agents', () => agentList());
+  handle('ws:agent-usage', () => agentUsage());
   // Mốc prompt cache của các phiên Claude đang mở (đồng hồ đếm ngược trên node terminal).
   handle('ws:cache', () => notchList());
   // Repo đang có trong tab Git (để chọn thư mục cho canvas mới). Server Git chưa sẵn thì trả rỗng.

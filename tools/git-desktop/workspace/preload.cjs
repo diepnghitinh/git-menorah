@@ -29,6 +29,8 @@ contextBridge.exposeInMainWorld('menorah', {
   ptyResize: (nodeId, cols, rows) => ipcRenderer.send('ws:pty-resize', nodeId, cols, rows),
   ptyKill: (nodeId) => ipcRenderer.invoke('ws:pty-kill', nodeId),
   ptyDetach: (nodeId) => ipcRenderer.send('ws:pty-detach', nodeId),
+  ptyAutoAccept: (nodeId, on) => ipcRenderer.send('ws:pty-auto', nodeId, !!on),
+  onPtyAutoAccepted: listeners('ws:pty-auto-accepted'),
   onPtyData: listeners('ws:pty-data'),
   onPtyExit: listeners('ws:pty-exit'),
   onPtySession: listeners('ws:pty-session'),
@@ -47,6 +49,7 @@ contextBridge.exposeInMainWorld('menorah', {
   reveal: (p) => ipcRenderer.invoke('ws:reveal', p),
 
   agents: () => ipcRenderer.invoke('ws:agents'),
+  agentUsage: () => ipcRenderer.invoke('ws:agent-usage'),
   canvasStats: (projectId) => ipcRenderer.invoke('ws:canvas-stats', projectId),
   // Header tab Git (trong iframe) dời cửa sổ thay cho -webkit-app-region.
   winDrag: (phase) => ipcRenderer.send('ws:win-drag', phase),

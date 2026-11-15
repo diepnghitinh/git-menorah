@@ -20,7 +20,7 @@ const fmtTok = (n) => (n >= 1e6 ? `${(n / 1e6).toLocaleString('en-US', { maximum
 const HUB_NAV = [
   [null, [['overview', 'Overview', 'grid']]],
   ['Set up', [['projects', 'Projects', 'folder'], ['agents', 'Sub agents', 'user'], ['routers', 'Routers', 'route'], ['providers', 'Providers', 'cloud']]],
-  ['Usage', [['stats', 'Statistics', 'chart']]],
+  ['Usage', [['stats', 'Statistics', 'chart'], ['monitor', 'Monitor', 'pulse']]],
   ['Advanced', [['behavior', 'Main loop & safety', 'sliders'], ['proxy', 'Proxy & hooks', 'plug']]],
 ];
 const HUB_SECTIONS = new Set(HUB_NAV.flatMap(([, items]) => items.map(([id]) => id)));
@@ -31,6 +31,7 @@ const AIHub = {
   metric: 'n',
   section: 'overview',  // mục đang mở ở menu trái (HUB_NAV)
   routerOpen: null,     // router đang mở trang chi tiết trong mục Routers (null = danh sách)
+  mon: { timer: 0, data: null, open: new Set(), sort: 'cpu' },   // Monitor: lần đo gần nhất, dòng đang mở, cột sắp xếp
   agentsProject: null,  // project đang xem ở mục Sub agents ('outside' = Claude Code ngoài app)
   days: 7,
   project: '',          // lọc Luồng đi: '' = mọi project, '-' = lượt chưa ghi project, 'outside' = Claude Code ngoài app
@@ -82,6 +83,7 @@ const AIHub = {
       routers: () => (open ? this.routerDetail(open) : this.routersPage()),
       providers: () => this.providersPage(),
       stats: () => this.statsPage(),
+      monitor: () => this.monitorPage(),
       behavior: () => this.behaviorPage(),
       proxy: () => this.proxyPage(),
     };
@@ -1231,6 +1233,89 @@ const AIHub = {
       svg.append(label, sub);
     }
     host.append(svg);
+  },
+
+  // ─── Monitor ───────────────────────────────────────────────────────────
+  // CPU / RAM từng agent đang chạy (cả cây tiến trình: agent, build, test, server…). Hỏi lại mỗi
+  // 1,5 giây khi trang đang hiện; rời trang hay chuyển view thì tự dừng. Chỉ vẽ lại phần thân,
+  // không vẽ lại cả AI Hub, để giữ chỗ cuộn và các dòng đang mở.
+  monitorPage() {
+    const body = h('div.mon-body', h('div.hub-card.muted', 'Measuring…'));
+    const paint = () => body.replaceChildren(...this.monBody(this.mon.data, paint));
+    const tick = async () => {
+      if (this.section !== 'monitor' || $('#view-hub').hidden || !body.isConnected) { clearInterval(this.mon.timer); this.mon.timer = 0; return; }
+      try { this.mon.data = await window.menorah.agentUsage(); }
+      catch (e) { body.replaceChildren(h('div.hub-warn', `Usage is unavailable: ${errText(e)}`)); return; }
+      if (body.isConnected) paint();
+    };
+    clearInterval(this.mon.timer);
+    this.mon.timer = setInterval(tick, 1500);
+    if (this.mon.data) paint();
+    queueMicrotask(tick);   // sau khi trang đã gắn vào view (isConnected)
+    return [
+      h('header.hub-head', h('h1', 'Monitor'),
+        h('p.muted', 'CPU and RAM used by each running agent and terminal, counting everything it started — builds, tests, dev servers. Updated every 1.5 seconds. 100% CPU = one full core.')),
+      body,
+    ];
+  },
+
+  monBody(d, repaint) {
+    const num = (n, dg = 1) => n.toLocaleString('en-US', { maximumFractionDigits: dg });
+    const cpuTxt = (c) => `${num(c * 100, c < 0.1 ? 1 : 0)}%`;
+    const ramTxt = (mb) => (mb >= 1024 ? `${num(mb / 1024)} GB` : `${num(mb, 0)} MB`);
+    const ago = (ms) => {
+      const s = Math.max(0, (Date.now() - ms) / 1000);
+      return s < 60 ? `${Math.floor(s)}s` : s < 3600 ? `${Math.floor(s / 60)}m`
+        : s < 86400 ? `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m` : `${Math.floor(s / 86400)}d ${Math.floor((s % 86400) / 3600)}h`;
+    };
+    const tile = (label, value, sub) => h('div.kpi', h('span', label), h('b', value), sub && h('small', { title: sub }, sub));
+    if (!d.measured) return [h('div.hub-warn', 'Per-agent CPU and RAM are not measured on Windows yet.')];
+    const list = [...d.sessions].sort((a, b) => (this.mon.sort === 'ram' ? b.ramMb - a.ramMb : b.cpu - a.cpu || b.ramMb - a.ramMb));
+    const totalGb = d.totalMb / 1024;
+    const out = [h('div.hub-kpis',
+      tile('Running', fmtInt(list.length), `${fmtInt(d.procs)} processes`),
+      tile('CPU', cpuTxt(d.cpu), `${num(d.cpu)} of ${d.cores} cores${d.duty < 1 ? ` · throttled to ${Math.round(d.duty * 100)}%` : ''}`),
+      tile('RAM', ramTxt(d.ramMb), totalGb ? `${fmtPct(d.ramMb / d.totalMb)} of ${num(totalGb, 0)} GB` : null))];
+    if (!list.length) return [...out, h('div.hub-card.ov-empty.muted', 'No agent or terminal is running. Start one on the canvas and it shows up here.')];
+
+    // Thanh: CPU theo tổng số nhân, RAM theo RAM máy — cùng thước cho mọi dòng. Cam = nặng (≥ 1 nhân, ≥ 15% RAM).
+    const bar = (v, max, txt, hot) => h('span.mon-meter', h('b', txt), h(hot ? 'i.mon-bar.hot' : 'i.mon-bar', { style: `--w:${Math.min(1, max ? v / max : 0)}` }));
+    const sortBtn = (key, label) => h(this.mon.sort === key ? 'button.mon-sort.on' : 'button.mon-sort',
+      { onclick: () => { this.mon.sort = key; repaint(); } }, label);
+    const rows = list.map((s) => {
+      const open = this.mon.open.has(s.nodeId);
+      const name = s.title || (s.tray ? 'Git terminal' : AGENTS[s.agent]?.label || 'Terminal');
+      const where = s.tray ? s.cwd : [s.projectName, s.canvasName].filter(Boolean).join(' › ');
+      const toggle = () => { if (open) this.mon.open.delete(s.nodeId); else this.mon.open.add(s.nodeId); repaint(); };
+      const row = h('div.mon-row', { role: 'row', onclick: toggle, title: open ? 'Hide processes' : 'Show the heaviest processes' },
+        h('span.mon-name', { role: 'cell' },
+          h(open ? 'span.rt-chev.open' : 'span.rt-chev', icon('chev')),
+          h(`span.agent-mark.${s.agent in AGENTS ? s.agent : 'shell'}`, AGENTS[s.agent]?.mark || '$'),
+          h('span.mon-title', h('b', name), h('small.muted', { title: s.cwd }, where || s.cwd))),
+        h('span', { role: 'cell' }, bar(s.cpu, d.cores, cpuTxt(s.cpu), s.cpu >= 1)),
+        h('span', { role: 'cell' }, bar(s.ramMb, d.totalMb, ramTxt(s.ramMb), d.totalMb > 0 && s.ramMb / d.totalMb >= 0.15)),
+        h('span.mon-num', { role: 'cell' }, fmtInt(s.procs)),
+        h('span.mon-num', { role: 'cell' }, ago(s.startedAt)),
+        h('span.mon-go', { role: 'cell' }, s.canvasId && h('button.ghost', {
+          title: 'Open on the canvas', onclick: (e) => { e.stopPropagation(); app.goNode(s.projectId, s.nodeId, s.canvasId); },
+        }, icon('external'))));
+      if (!open) return row;
+      return [row, h('div.mon-procs',
+        h('div.mon-proc.mon-th', h('span', 'Process'), h('span', 'PID'), h('span', 'CPU'), h('span', 'RAM')),
+        s.top.map((p) => h('div.mon-proc',
+          h('span.mono', { title: p.name }, p.name), h('span.mono.muted', String(p.pid)), h('span', cpuTxt(p.cpu)), h('span', ramTxt(p.ramMb)))),
+        s.procs > s.top.length && h('div.mon-more.muted', `+ ${fmtInt(s.procs - s.top.length)} lighter processes`))];
+    });
+    return [...out, h('section.hub-card.mon-card',
+      h('div.mon-list', { role: 'table', 'aria-label': 'CPU and RAM by agent' },
+        h('div.mon-row.mon-th', { role: 'row' },
+          h('span', { role: 'columnheader' }, 'Agent'),
+          h('span', { role: 'columnheader' }, sortBtn('cpu', 'CPU')),
+          h('span', { role: 'columnheader' }, sortBtn('ram', 'RAM')),
+          h('span.mon-num', { role: 'columnheader' }, 'Processes'),
+          h('span.mon-num', { role: 'columnheader' }, 'Uptime'),
+          h('span', { role: 'columnheader' })),
+        rows))];
   },
 };
 

@@ -10,8 +10,9 @@ const Plugins = {
     if (!this.bound) { this.bound = true; vnInput.listen(() => { if (!$('#view-plugins').hidden) this.show(); }); }
     vnInput.probe();
     const page = h('div.hub-page',
-      h('header.hub-head', h('h1', 'Plugins'), h('p.muted', 'Optional add-ons. Turn one on and it works everywhere in Git Menorah.')),
+      h('header.hub-head', h('h1', 'Plugins'), h('p.muted', 'Optional add-ons and small tools. Turn one on and it works everywhere in Git Menorah.')),
       this.vnCard(),
+      this.b64Card(),
     );
     const old = $('#view-plugins .hub-page');
     $('#view-plugins').replaceChildren(page);
@@ -51,5 +52,71 @@ const Plugins = {
         check('modern', 'Place tone marks the new way: hoà, thuỷ (instead of hòa, thủy)')),
       h('div.plugin-status', status),
     );
+  },
+
+  // Base64: mã hoá / giải mã văn bản (UTF-8). Thẻ dựng một lần rồi dùng lại — show() vẽ lại trang
+  // mỗi khi đổi cài đặt gõ tiếng Việt, dựng mới thì mất nội dung đang gõ.
+  b64Card() {
+    if (this.b64El) return this.b64El;
+    const input = h('textarea.b64-text', { spellcheck: false, placeholder: 'Paste text to encode, or Base64 to decode…' });
+    const output = h('textarea.b64-text', { spellcheck: false, readOnly: true, placeholder: 'Result' });
+    const urlSafe = h('input', { type: 'checkbox' });
+    const status = h('div.b64-status.muted');
+    const say = (msg, bad = false) => { status.textContent = msg; status.classList.toggle('bad', bad); };
+    const run = (fn) => {
+      try { const r = fn(input.value); output.value = r.text; say(r.note || ''); }
+      catch (e) { output.value = ''; say(errText(e), true); }
+    };
+    const encode = () => run((v) => ({ text: b64.encode(v, urlSafe.checked), note: `${b64.size(v)} → ${b64.size(b64.encode(v, urlSafe.checked))}` }));
+    const decode = () => run((v) => b64.decode(v));
+    // ⌘/Ctrl+Enter trong ô nhập: mã hoá; thêm Shift: giải mã.
+    input.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' || !(e.metaKey || e.ctrlKey)) return;
+      e.preventDefault(); e.shiftKey ? decode() : encode();
+    });
+    const btn = (label, onclick, cls = '') => h(`button${cls}`, { onclick }, label);
+    this.b64El = h('section.hub-card.plugin-card',
+      h('div.plugin-row',
+        h('div.plugin-ico', h('span.b64-mk', 'B64')),
+        h('div.plugin-main',
+          h('h2', 'Base64'),
+          h('p.muted', 'Encode text to Base64 or decode Base64 back to text (UTF-8). Decoding accepts the URL-safe alphabet, line breaks and missing padding. ⌘/Ctrl+Enter encodes, add Shift to decode.'))),
+      h('div.b64',
+        h('label.field', h('span', 'Input'), input),
+        h('div.b64-actions',
+          btn('Encode', encode, '.primary'),
+          btn('Decode', decode, '.primary'),
+          btn('Swap', () => { if (!output.value) return; input.value = output.value; output.value = ''; say(''); input.focus(); }),
+          btn('Clear', () => { input.value = output.value = ''; say(''); input.focus(); }, '.ghost'),
+          h('label.check', urlSafe, h('span', 'URL-safe (- _ , no padding)'))),
+        h('label.field', h('span', 'Output'), output),
+        h('div.b64-actions',
+          btn([icon('copy'), 'Copy output'], () => output.value && copyText(output.value, 'Output')),
+          status)),
+    );
+    return this.b64El;
+  },
+};
+
+// Base64 ⇄ UTF-8. btoa/atob chỉ nhận chuỗi byte, nên đi qua TextEncoder / TextDecoder.
+const b64 = {
+  size: (s) => { const n = new TextEncoder().encode(s).length; return n < 1024 ? `${n} B` : `${(n / 1024).toFixed(1)} KB`; },
+  encode(text, urlSafe = false) {
+    const bytes = new TextEncoder().encode(text);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    const out = btoa(bin);
+    return urlSafe ? out.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') : out;
+  },
+  // → { text, note }: note báo khi kết quả không phải UTF-8 hợp lệ (dữ liệu nhị phân).
+  decode(src) {
+    let s = src.replace(/\s+/g, '').replace(/-/g, '+').replace(/_/g, '/');
+    if (!s) return { text: '' };
+    if (!/^[A-Za-z0-9+/]*={0,2}$/.test(s) || s.length % 4 === 1) throw new Error('Not valid Base64 — check for stray characters.');
+    s = s.replace(/=+$/, '');
+    s += '='.repeat((4 - (s.length % 4)) % 4);
+    const bin = atob(s), bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0)), n = `${bytes.length} byte${bytes.length === 1 ? "" : "s"}`;
+    try { return { text: new TextDecoder('utf-8', { fatal: true }).decode(bytes), note: `${n} decoded` }; }
+    catch { return { text: new TextDecoder().decode(bytes), note: `${n} decoded — not UTF-8 text (binary data); unreadable bytes show as �.` }; }
   },
 };

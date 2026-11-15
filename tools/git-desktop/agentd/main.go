@@ -92,7 +92,7 @@ func main() {
 // để transcript lớn không chặn phím gõ của phiên khác.
 func dispatch(r request) {
 	switch r.Op {
-	case "pty-write", "pty-resize", "pty-kill", "pty-start", "pty-peek", "status", "canvas", "canvas-drop", "init", "limits-set", "limits":
+	case "pty-write", "pty-resize", "pty-kill", "pty-start", "pty-peek", "pty-auto", "status", "canvas", "canvas-drop", "init", "limits-set", "limits":
 		reply(r)
 	default:
 		go reply(r)
@@ -158,6 +158,15 @@ func handle(op string, a json.RawMessage) (any, error) {
 			}
 		}
 		return nil, nil
+	case "pty-auto":
+		var x struct {
+			NodeID string `json:"nodeId"`
+			On     bool   `json:"on"`
+		}
+		if err := json.Unmarshal(a, &x); err != nil {
+			return nil, err
+		}
+		return setAutoAccept(x.NodeID, x.On), nil
 	case "pty-resize":
 		var x struct {
 			NodeID     string `json:"nodeId"`

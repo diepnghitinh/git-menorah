@@ -43,12 +43,34 @@ type limits struct {
 }
 
 type usageInfo struct {
+	CPU      float64     `json:"cpu"`
+	RAMMb    float64     `json:"ramMb"`
+	Procs    int         `json:"procs"`
+	Duty     float64     `json:"duty"`
+	At       float64     `json:"at"`
+	Sessions []sessUsage `json:"sessions"` // từng phiên PTY (màn Monitor của AI Hub)
+}
+
+// Mức dùng của cả cây tiến trình dưới một phiên, kèm vài tiến trình nặng nhất trong cây.
+type sessUsage struct {
+	NodeID    string      `json:"nodeId"`
+	Agent     string      `json:"agent"`
+	Cwd       string      `json:"cwd"`
+	StartedAt float64     `json:"startedAt"`
+	CPU       float64     `json:"cpu"` // số nhân
+	RAMMb     float64     `json:"ramMb"`
+	Procs     int         `json:"procs"`
+	Top       []procUsage `json:"top"`
+}
+
+type procUsage struct {
+	Pid   int     `json:"pid"`
+	Name  string  `json:"name"`
 	CPU   float64 `json:"cpu"`
 	RAMMb float64 `json:"ramMb"`
-	Procs int     `json:"procs"`
-	Duty  float64 `json:"duty"`
-	At    float64 `json:"at"`
 }
+
+const topProcs = 5
 
 type proc struct {
 	pid, ppid int
@@ -209,8 +231,10 @@ func (l *limiterT) measure() {
 		return
 	}
 	var roots []int
+	var rootSess []*session
 	for _, s := range liveSessions() {
 		roots = append(roots, s.proc.Pid())
+		rootSess = append(rootSess, s)
 	}
 	procs := map[int]*proc{}
 	if len(roots) > 0 {
@@ -244,6 +268,7 @@ func (l *limiterT) measure() {
 	count := 0
 	var nextGroups [][]int
 	var candidates []*proc // tiến trình được phép tắt khi vượt RAM
+	var tree []procUsage   // tiến trình của phiên đang đi
 	nextPrev := map[int]float64{}
 	// Đi cây: protected = shell phiên, con trực tiếp của nó, và con của mọi shell được bảo vệ.
 	var walk func(p *proc, isRoot, isProtected bool, group *[]int)
@@ -251,6 +276,7 @@ func (l *limiterT) measure() {
 		count++
 		cpu += used(p)
 		rssKb += p.rssKb
+		tree = append(tree, procUsage{Pid: p.pid, Name: p.name, CPU: used(p), RAMMb: p.rssKb / 1024})
 		nextPrev[p.pid] = p.cpu
 		if isProtected {
 			cpuFree += used(p)
@@ -271,10 +297,26 @@ func (l *limiterT) measure() {
 			}
 		}
 	}
-	for _, pid := range roots {
-		if p := procs[pid]; p != nil {
-			walk(p, true, true, nil)
+	var perSess []sessUsage
+	for i, pid := range roots {
+		p := procs[pid]
+		if p == nil {
+			continue
 		}
+		c0, r0, n0 := cpu, rssKb, count
+		tree = tree[:0]
+		walk(p, true, true, nil)
+		// Nặng nhất trước: CPU, rồi RAM.
+		sort.SliceStable(tree, func(i, j int) bool {
+			if tree[i].CPU != tree[j].CPU {
+				return tree[i].CPU > tree[j].CPU
+			}
+			return tree[i].RAMMb > tree[j].RAMMb
+		})
+		top := append([]procUsage(nil), tree[:min(len(tree), topProcs)]...)
+		s := rootSess[i]
+		perSess = append(perSess, sessUsage{NodeID: s.nodeID, Agent: s.agent, Cwd: s.cwd, StartedAt: s.startedAt,
+			CPU: cpu - c0, RAMMb: (rssKb - r0) / 1024, Procs: count - n0, Top: top})
 	}
 	l.prev, l.prevAt = nextPrev, now
 
@@ -306,7 +348,7 @@ func (l *limiterT) measure() {
 		}
 	}
 
-	l.usage = usageInfo{CPU: cpu, RAMMb: rssKb / 1024, Procs: count, Duty: l.duty, At: now}
+	l.usage = usageInfo{CPU: cpu, RAMMb: rssKb / 1024, Procs: count, Duty: l.duty, At: now, Sessions: perSess}
 
 	// RAM: tắt tiến trình con lớn nhất, chờ RSS giảm rồi mới xét tiếp.
 	if limitsSupported && l.lim.RAMMb > 0 && l.usage.RAMMb > l.lim.RAMMb && now-l.lastKill > killCooldownMs {

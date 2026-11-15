@@ -60,6 +60,7 @@ class Canvas {
 
     window.menorah.onPtyData(({ nodeId, data }) => this.views.get(nodeId)?.term?.write(data));
     window.menorah.onPtyExit(({ nodeId, code }) => this.views.get(nodeId)?.exited(code));
+    window.menorah.onPtyAutoAccepted(({ nodeId, count }) => this.views.get(nodeId)?.autoAccepted?.(count));
     window.menorah.onPtySession(({ nodeId, sessionId }) => {
       const n = this.node(nodeId);
       if (n && n.sessionId !== sessionId) { n.sessionId = sessionId; this.saveSoon(); }
@@ -564,7 +565,7 @@ class Canvas {
       if (v) {
         if (v.stopped) await v.start();
         if (v.stopped) throw new Error('start failed');
-      } else await window.menorah.ptyStart({ nodeId: n.id, agent: n.agent, cwd: n.cwd, sessionId: n.sessionId || '', cols: 120, rows: 36 });
+      } else await window.menorah.ptyStart({ nodeId: n.id, agent: n.agent, cwd: n.cwd, sessionId: n.sessionId || '', cols: 120, rows: 36, ...(typeof n.autoAccept === 'boolean' && { autoAccept: n.autoAccept }) });
       await this.settle(n.id);
       const c = n.agent === 'claude' ? (await window.menorah.cache()).find((x) => x.nodeId === n.id) : null;
       if (c?.cacheAt && !c.compacted && Date.now() > c.cacheAt + (c.cacheTtl || 3600) * 1e3 && (c.ctxUsed || 0) >= RESUME_COMPACT_MIN) {
@@ -685,6 +686,7 @@ class TerminalView extends NodeView {
       rel ? h('span.node-cwd', { title: n.cwd }, rel) : null,
       n.agent === 'claude' ? (this.cacheEl = h('button.cache-chip', { hidden: true, onclick: () => this.compact() }, icon('clock'), this.cacheTxt = h('span'))) : null,
       this.vnEl = h('button.vn-chip', { hidden: true, onclick: () => { vnInput.toggle(); this.focus(); } }),
+      isAgent ? (this.autoEl = h('button.auto-chip', { onclick: () => this.toggleAuto() }, icon('bolt'), h('span', 'Auto'))) : null,
       isAgent ? h('div.mode', this.modeBtns) : null,
       ...this.headButtons(),
     ].filter(Boolean));
@@ -714,6 +716,7 @@ class TerminalView extends NodeView {
     VnKey.attach(this.term, { el: this.host, config: () => vnInput.config('term'), onToggle: () => vnInput.toggle(), onForeign: () => vnInput.foreignSeen() });
     this.offVn = vnInput.listen(() => this.syncVn());
     this.syncVn();
+    this.syncAuto();
 
     // Dán tệp / ảnh: tệp đã copy (Finder, "Copy Media" của Telegram…) → đường dẫn của nó; ảnh
     // không có tệp (ảnh chụp, Copy Image) → lưu vào uploads/ rồi gửi đường dẫn. Clipboard có chữ
@@ -774,7 +777,7 @@ class TerminalView extends NodeView {
     let r;
     const { cols, rows } = this.term;
     try {
-      r = await window.menorah.ptyStart({ nodeId: this.n.id, agent: this.n.agent, cwd: this.n.cwd, sessionId: this.n.sessionId, cols, rows });
+      r = await window.menorah.ptyStart({ nodeId: this.n.id, agent: this.n.agent, cwd: this.n.cwd, sessionId: this.n.sessionId, cols, rows, autoAccept: !!this.n.autoAccept });
     } catch (e) {
       this.overlay.hidden = false;
       this.overlay.replaceChildren(h('div', h('p', `Could not open the terminal: ${e.message}`)));
@@ -868,6 +871,31 @@ class TerminalView extends NodeView {
   focus() { if (this.n.view === 'chat' && this.chat) this.chat.input.focus(); else this.term.focus(); }
 
   // Nút VI / EN trên header: ẩn khi tắt plugin gõ tiếng Việt hoặc đang nhường bộ gõ của máy.
+  // Auto-accept: agentd tự chọn "Yes" ở hộp hỏi quyền của agent (lệnh Bash, sửa tệp…). Lưu theo node.
+  toggleAuto() {
+    this.n.autoAccept = !this.n.autoAccept;
+    this.c.changed();
+    if (!this.stopped) window.menorah.ptyAutoAccept(this.n.id, this.n.autoAccept);
+    this.syncAuto();
+    toast(this.n.autoAccept ? 'Auto-accept on — permission prompts are answered “Yes” automatically.' : 'Auto-accept off — the agent will ask again.');
+  }
+
+  syncAuto(count) {
+    if (!this.autoEl) return;
+    const on = !!this.n.autoAccept;
+    this.autoEl.classList.toggle('on', on);
+    this.autoEl.title = on
+      ? `Auto-accept is on: permission prompts are answered “Yes” automatically${count ? ` (${count} so far this session)` : ''} — click to turn off`
+      : 'Auto-accept: answer “Yes” to permission prompts automatically';
+  }
+
+  autoAccepted(count) {
+    this.syncAuto(count);
+    this.autoEl?.classList.remove('flash');
+    void this.autoEl?.offsetWidth; // chạy lại hiệu ứng
+    this.autoEl?.classList.add('flash');
+  }
+
   syncVn() {
     const c = vnInput.cfg, keys = this.c.info.platform === 'darwin' ? '⌃⇧' : 'Ctrl+Shift';
     this.vnEl.hidden = !c.enabled || vnInput.yielded('term');
@@ -1084,7 +1112,7 @@ class NoteView extends NodeView {
 class ImageView extends NodeView {
   constructor(canvas, n) {
     super(canvas, n);
-    this.head.append(this.titleEl, h('button.node-btn', { title: 'Show in Finder', onclick: () => window.menorah.reveal(n.path) }, icon('folder')), ...this.headButtons());
+    this.head.append(this.titleEl, h('button.node-btn', { title: /^Win/.test(navigator.platform) ? 'Show in File Explorer' : /^Mac/.test(navigator.platform) ? 'Show in Finder' : 'Open containing folder', onclick: () => window.menorah.reveal(n.path) }, icon('folder')), ...this.headButtons());
     const img = h('img', { draggable: false, alt: n.title, title: `${n.path}\nDrag onto a terminal to hand it to the agent · ⇧ while resizing to ignore the aspect ratio` });
     img.addEventListener('load', () => {
       const ar = img.naturalWidth / img.naturalHeight;
