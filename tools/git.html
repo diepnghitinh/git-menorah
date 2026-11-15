@@ -593,7 +593,28 @@
   .tl-se-m{font-size:11px;color:var(--faint)}
   .tl-se-m code{font-family:var(--mono)}
   .tl-se .rv-file{margin-bottom:0}
-  :is(.tl-intent,.tl-why,.tl-se-h,.tl-se-q,.tl-se-w,.tl-se-m){font-family:var(--sans)}
+  :is(.tl-intent,.tl-why,.tl-se-h,.tl-se-q,.tl-se-w,.tl-se-m,.tl-sseg){font-family:var(--sans)}
+  /* Session của một agent: chip ở cột Timeline, danh sách lượt và nhãn lượt trong từng thẻ tệp. */
+  .tl-ses{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
+  .tl-ses .lb{font-size:10.5px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--faint);margin-right:2px}
+  .tl-ses .chip{max-width:100%;font-size:11px;padding:1px 6px;gap:4px}
+  .tl-ses .chip .t{min-width:0;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .tl-ses .chip .n{font:10.5px var(--mono);color:var(--faint)}
+  .tl-ses .chip.on{background:var(--accent-soft);color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+  .tl-focus b.sans{font-family:inherit;font-weight:600}
+  .tl-sturns .tl-st{display:flex;align-items:baseline;gap:8px;padding:5px 0;border-top:1px solid var(--line);font-size:12.5px;cursor:pointer;min-width:0}
+  .tl-sturns .lb + .tl-st{border-top:0}
+  .tl-st:hover .q{color:var(--accent)}
+  .tl-st .tm,.tl-sseg .tm{font:11px var(--mono);color:var(--faint);flex:none}
+  .tl-st .q,.tl-sseg .q{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .tl-st .n{font-size:11px;color:var(--faint);flex:none}
+  :is(.tl-st,.tl-sseg) .ad{font:11px var(--mono);flex:none}
+  :is(.tl-st,.tl-sseg) .ad .a{color:var(--ok);font-weight:600}
+  :is(.tl-st,.tl-sseg) .ad .d{color:var(--danger);font-weight:600}
+  .tl-st .run{color:#d97757;font-weight:600;font-size:11px;flex:none}
+  .tl-sseg{display:flex;align-items:baseline;gap:8px;padding:5px 12px;background:var(--subtle);border-top:1px solid var(--line);border-bottom:1px solid var(--line);font-size:11.5px;color:var(--muted);cursor:pointer}
+  .tl-sseg:first-child{border-top:0}
+  .tl-sseg:hover .q{color:var(--accent)}
   .gk-ex .gk-rz[data-rz=exside]{left:calc(var(--ex-side) - 2px)}
   .gk-ex .gk-rz[data-rz=exright]{right:calc(var(--ex-right) - 5px)}
   .ex-side,.ex-log{display:flex;flex-direction:column;min-height:0;background:var(--subtle);font-size:12.5px}
@@ -1767,7 +1788,7 @@ function gkRenderAgents() {
   const ST = { running: 'Running', idle: 'Waiting for input', stopped: 'Stopped' };
   const ide = gkIde(), chat = (a) => ide && a.agent !== 'shell';
   const row = (a) => `<div class="gk-ag${ide && a.nodeId === MN.dock ? ' on' : ''}" data-node="${esc(a.nodeId)}" data-project="${esc(a.projectId)}" data-canvas="${esc(a.canvasId)}" data-agent="${esc(a.agent)}"
-    title="${esc(`${a.title}\n${ST[a.status] || a.status} · ${a.projectName} › ${a.canvasName}\n${chat(a) ? 'Click to chat with it here' : 'Click to open on the canvas'}`)}">
+    title="${esc(`${a.title}\n${ST[a.status] || a.status} · ${a.projectName} › ${a.canvasName}\n${chat(a) ? 'Click to chat with it and review the files this session changed' : 'Click to open on the canvas'}`)}">
     <span class="dot ${esc(a.status)}"></span><span class="mk ${esc(a.agent)}">${{ claude: 'C', codex: 'X' }[a.agent] || '$'}</span>
     <span class="nm">${esc(a.title)}</span><span class="w">${esc(a.canvasName)}</span>${chat(a) ? `<button class="gk-agcv" data-cv title="Open on the canvas">${ic('ext')}</button>` : ''}
     ${a.last || a.subs ? `<span class="ln">${a.subs ? `<span class="sub">${a.subs} sub agent${a.subs > 1 ? 's' : ''} · </span>` : ''}${esc(a.last || '')}</span>` : ''}</div>`;
@@ -1845,6 +1866,20 @@ async function mnOpenDiff(p, follow) {
   if (follow && exActive()?.kind === 'review') { await exLoadReview(true); return rvScrollTo(rel); }
   exOpenWork(rel, f.xy !== '??' && f.xy !== 'UU' && f.xy[1] === '.', !follow);
 }
+// Bấm một agent (cột Agents): tab Review hiện session của nó — mọi tệp agent đã sửa qua các lượt.
+// Agent ở worktree khác thì sang worktree đó trước; mốc đặt sẵn trong TL.want để khỏi bị reset về Now.
+async function mnShowSession(id) {
+  const a = MN.agents.find((x) => x.nodeId === id);
+  if (!a || a.agent === 'shell') return;
+  const own = gkWtRoots().filter((w) => gkUnder(a.cwd, w.path)).sort((x, y) => y.path.length - x.path.length)[0];
+  if (!own || own.wt !== (gitSel?.wt || '') || !gkIde() || gitView !== 'repo') {
+    if (!(await mnLocate(a.cwd))) return toast('The agent\'s folder is not in a repository on this page.');
+  }
+  const k = 'a:' + id, key = `${gitSel.repo}|${gitSel.wt || ''}`;
+  if (key === TL.key) { TL.sel = k; TL.more = false; TL.want = null; } else TL.want = { key, k };
+  if (gitUi.tlOff) { gitUi.tlOff = false; gitSaveUi(); }
+  if (exActive()?.kind === 'review') { tlPaint(); exLoadReview(true); } else exShow(EX_REVIEW);
+}
 // Nút Review của khung Chat: tab Review của worktree agent đang chạy.
 async function mnOpenReview(cwd) {
   if (cwd && !(await mnLocate(cwd))) return toast('The agent\'s folder is not in a repository on this page.');
@@ -1899,7 +1934,7 @@ if (window.parent !== window) {
     const r = e.target.closest('[data-node]');
     if (!r) return;
     if (e.target.closest('[data-cv]') || r.dataset.agent === 'shell' || !gkIde()) mnPost({ type: 'menorah:open-node', nodeId: r.dataset.node, projectId: r.dataset.project, canvasId: r.dataset.canvas });
-    else mnPost({ type: 'menorah:chat-agent', nodeId: r.dataset.node });
+    else { mnPost({ type: 'menorah:chat-agent', nodeId: r.dataset.node }); mnShowSession(r.dataset.node); }
   });
   // Giữ chỗ trống trên thanh công cụ để dời cửa sổ app, như thanh tiêu đề. -webkit-app-region không
   // có tác dụng trong iframe, nên báo app cha từng lần rê; app tự đặt cửa sổ theo con trỏ màn hình.
@@ -3043,7 +3078,7 @@ function exRenderReview(view) {
     <div class="ex-body diff rv">${cards || `<div class="ex-empty" style="height:100%">${scope === 'latest'
       ? 'The agent\'s latest turn has no uncommitted changes left in this worktree.'
       : 'No uncommitted changes.<br>Files an agent edits show up here as it works.'}</div>`}</div>`;
-  const pick = tlPicked(), pane = pick?.t ? tlTurnPane(pick.t) : pick?.c ? tlCommitPane(pick.c) : pick?.p ? tlFilePane(pick.p) : now;
+  const pick = tlPicked(), pane = pick?.t ? tlTurnPane(pick.t) : pick?.c ? tlCommitPane(pick.c) : pick?.p ? tlFilePane(pick.p) : pick?.a ? tlSessionPane(pick.a) : now;
   const html = `<div class="rv-wrap">${tlHtml(all.length, pick)}<div class="rv-pane">${pane}</div></div>`;
   const prev = view.querySelector('.rv-pane .ex-body');
   if (prev && html === REV.html) return;
@@ -3061,7 +3096,7 @@ function exRenderReview(view) {
 // ─── Dòng thời gian của Review: bây giờ → quá khứ ───────────────────────────
 // Mốc = một lượt agent có sửa tệp (câu hỏi, câu trả lời cuối, diff từng tệp — app cha đọc transcript,
 // timeline.js) hoặc một commit trên HEAD của worktree đang xem. Bấm một mốc xem tệp đổi lúc đó.
-const TL = { sel: 'now', turns: [], commits: [], key: '', at: 0, timer: 0, req: 0, reqKey: '', info: null, data: new Map(), more: false, flog: null, seen: new Set() };
+const TL = { sel: 'now', turns: [], commits: [], key: '', at: 0, timer: 0, req: 0, reqKey: '', info: null, data: new Map(), more: false, flog: null, seen: new Set(), loaded: false, want: null };
 const TL_DIFFS = 40;
 const tlPaint = () => { if (exActive()?.kind === 'review') exRenderMain(true); };
 // Agent thuộc worktree đang xem: worktree khớp dài nhất với thư mục của agent, như cột Agents.
@@ -3074,13 +3109,14 @@ function tlNodes() {
 async function tlLoad() {
   if (!gitSel || !gitD || !gkIde()) return;
   const key = EX.key;
-  if (key !== TL.key) { Object.assign(TL, { key, sel: 'now', turns: [], commits: [], info: null, at: 0, more: false, flog: null }); TL.data.clear(); TL.seen.clear(); }
+  // want: mốc đặt sẵn trước khi đổi worktree (bấm agent ở worktree khác) — giữ lại thay vì về Now.
+  if (key !== TL.key) { Object.assign(TL, { key, sel: TL.want?.key === key ? TL.want.k : 'now', turns: [], commits: [], info: null, at: 0, more: false, flog: null, loaded: false, want: null }); TL.data.clear(); TL.seen.clear(); }
   const wait = TL.at + 3000 - Date.now();
   clearTimeout(TL.timer);
   if (wait > 0) { TL.timer = setTimeout(tlLoad, wait); return; }
   TL.at = Date.now();
   const nodes = MN.on ? tlNodes() : [];
-  if (nodes.length) { TL.reqKey = key; mnPost({ type: 'menorah:timeline-req', id: ++TL.req, nodes }); } else TL.turns = [];
+  if (nodes.length) { TL.reqKey = key; mnPost({ type: 'menorah:timeline-req', id: ++TL.req, nodes }); } else { TL.turns = []; TL.loaded = true; }
   try {
     const r = await api('/api/git/graph?' + exQ() + '&head=1&n=60');
     if (key === TL.key) TL.commits = r.commits || [];
@@ -3097,6 +3133,7 @@ function tlTake(m) {
     files: t.files.filter((f) => typeof f?.path === 'string' && Array.isArray(f.hunks)).map((f) => ({ ...f, path: normPath(f.path) }))
       .filter((f) => f.path !== root && gkUnder(f.path, root)).map((f) => ({ ...f, path: f.path.slice(root.length + 1) })),
   })).filter((t) => t.files.length);
+  TL.loaded = true;
   tlPaint();
 }
 function tlItems() {
@@ -3108,6 +3145,7 @@ function tlItems() {
 function tlPicked() {
   if (TL.sel === 'now') return null;
   if (TL.sel.startsWith('p:')) return { k: TL.sel, p: TL.sel.slice(2) };
+  if (TL.sel.startsWith('a:')) return { k: TL.sel, a: TL.sel.slice(2) };
   return tlItems().find((x) => x.k === TL.sel) || (TL.sel = 'now', null);
 }
 function tlDay(ms) {
@@ -3168,8 +3206,10 @@ function tlHtml(nWork, pick) {
   if (gitUi.tlOff) return `<div class="rv-tl off" data-tl="show" title="Show the timeline">${ic('clock')}</div>`;
   const f = gitUi.tlShow || 'all', sel = pick?.k || 'now', roots = gkWtRoots(), cur = gitSel?.wt || '';
   // Đang xem câu chuyện một tệp: tô các mốc đã sửa tệp đó, làm mờ phần còn lại.
-  const fp = pick?.p, hit = fp ? new Set([...TL.turns.filter((t) => t.files.some((x) => x.path === fp)).map((t) => 't:' + t.id),
-    ...(TL.flog?.at === fp ? TL.flog.commits.map((c) => 'c:' + c.h) : [])]) : null;
+  // Đang xem session một agent: tô các lượt của agent đó.
+  const fp = pick?.p, ag = pick?.a, hit = fp ? new Set([...TL.turns.filter((t) => t.files.some((x) => x.path === fp)).map((t) => 't:' + t.id),
+    ...(TL.flog?.at === fp ? TL.flog.commits.map((c) => 'c:' + c.h) : [])])
+    : ag ? new Set(TL.turns.filter((t) => t.nodeId === ag).map((t) => 't:' + t.id)) : null;
   let day = '', rows = `<div class="tl-it now${sel === 'now' ? ' on' : ''}" data-tl="now"><span class="tl-dot now"></span>
     <div class="tl-1"><span class="nm">Now · working tree</span></div><div class="tl-3">${nWork ? `${nWork} uncommitted change${nWork === 1 ? '' : 's'}` : 'Nothing uncommitted'}</div></div>`;
   for (const x of tlItems()) {
@@ -3189,11 +3229,19 @@ function tlHtml(nWork, pick) {
     }
   }
   const seg = (k, l) => `<button data-tl="f:${k}" class="${f === k ? 'active' : ''}">${l}</button>`;
+  // Session của từng agent trong worktree này: bấm để xem mọi tệp nó đã sửa.
+  const nodes = MN.on ? new Set(tlNodes()) : new Set(), ags = MN.agents.filter((a) => nodes.has(a.nodeId));
+  const ses = ags.length ? `<div class="tl-ses"><span class="lb">Sessions</span>${ags.map((a) => {
+    const n = TL.turns.filter((t) => t.nodeId === a.nodeId).length;
+    return `<span class="chip tl-fc${ag === a.nodeId ? ' on' : ''}" data-tl="a:${esc(a.nodeId)}" title="${esc(`${a.title}\nEvery file this session changed in this worktree`)}">${tlMk(a.agent)}<span class="t">${esc(a.title)}</span>${n ? `<span class="n">${n}</span>` : ''}</span>`;
+  }).join('')}</div>` : '';
+  const agT = ag && (MN.agents.find((a) => a.nodeId === ag)?.title || TL.turns.find((t) => t.nodeId === ag)?.title || 'Agent');
   const wt = roots.length > 1 ? `<select class="tl-wt" data-tlwt title="Worktree to review">${roots.map((w) => `<option value="${esc(w.wt)}"${w.wt === cur ? ' selected' : ''}>${esc(w.wt ? wtShort(w.wt) : 'main worktree')}</option>`).join('')}</select>` : '';
   return `<div class="rv-tl"><div class="tl-h">${ic('clock')}<span class="t">Timeline</span><span style="flex:1"></span><button class="tl-x" data-tl="hide" title="Hide the timeline">${ic('x')}</button></div>
-    <div class="tl-tools">${wt}<div class="seg sm">${seg('all', 'All')}${seg('agents', 'Agents')}${seg('commits', 'Commits')}</div>${fp
-      ? `<div class="tl-focus">Changed <b title="${esc(fp)}">${esc(fp.slice(fp.lastIndexOf('/') + 1))}</b><span style="flex:1"></span><button class="tl-x" data-tl="now" title="Stop highlighting">${ic('x')}</button></div>` : ''}</div>
-    <div class="tl-list${fp ? ' focus' : ''}">${rows}${!TL.turns.length && f !== 'commits' && MN.on ? '<div class="tl-empty">Agent turns that edit files in this worktree show up here.</div>' : ''}</div></div>`;
+    <div class="tl-tools">${wt}<div class="seg sm">${seg('all', 'All')}${seg('agents', 'Agents')}${seg('commits', 'Commits')}</div>${ses}${fp
+      ? `<div class="tl-focus">Changed <b title="${esc(fp)}">${esc(fp.slice(fp.lastIndexOf('/') + 1))}</b><span style="flex:1"></span><button class="tl-x" data-tl="now" title="Stop highlighting">${ic('x')}</button></div>`
+      : ag ? `<div class="tl-focus">Session <b class="sans" title="${esc(agT)}">${esc(agT)}</b><span style="flex:1"></span><button class="tl-x" data-tl="now" title="Stop highlighting">${ic('x')}</button></div>` : ''}</div>
+    <div class="tl-list${fp || ag ? ' focus' : ''}">${rows}${!TL.turns.length && f !== 'commits' && MN.on ? '<div class="tl-empty">Agent turns that edit files in this worktree show up here.</div>' : ''}</div></div>`;
 }
 // Khung tệp trong một mốc: như thẻ của Review, không có Stage/Discard; bấm tên tệp mở tab.
 function tlCard(k, path, st, chips, ad, body, attrs) {
@@ -3208,7 +3256,7 @@ function tlTurnPane(t) {
   const [A, D] = tlSum(t.files), work = new Set((gitD?.status.files || []).map((f) => f.path));
   const bar = `<div class="ex-crumb rv-bar tl-bar"><button data-tl="now" title="Back to the uncommitted changes">← Now</button>${tlMk(t.agent)}<span class="tl-nm">${esc(t.title)}</span>
     <span class="meta">${esc(tlDay(t.ts))} ${tlHm(t.ts)} · ${tlFiles(t.files.length)} ${tlAd(A, D)}${t.model ? ` · ${esc(t.model)}` : ''}${t.running ? ' · <span class="run">working…</span>' : ''}</span><span style="flex:1"></span>
-    ${MN.on ? `<button data-tl="chat" data-node="${esc(t.nodeId)}" title="Open this agent in the chat panel">Open chat</button>` : ''}</div>`;
+    <button data-tl="a:${esc(t.nodeId)}" title="Every file this agent's session changed">Session</button>${MN.on ? `<button data-tl="chat" data-node="${esc(t.nodeId)}" title="Open this agent in the chat panel">Open chat</button>` : ''}</div>`;
   const long = t.prompt.length + t.reply.length > 600 || (t.prompt + t.reply).split('\n').length > 12;
   const intent = `<div class="tl-intent${TL.more || !long ? ' open' : ''}">
     <div class="tl-q"><div class="lb">Asked${t.images ? ` · ${t.images} image${t.images > 1 ? 's' : ''}` : ''}</div><div class="tx">${esc(t.prompt.trim() || '(no text)')}</div></div>
@@ -3223,6 +3271,43 @@ function tlTurnPane(t) {
     return tlCard(`tl:${t.id}:${f.path}`, f.path, f.st || 'M', chips, tlAd(f.add | 0, f.del | 0), body, 'data-tlfile');
   }).join('');
   return bar + `<div class="ex-body diff rv">${intent}${cards}</div>`;
+}
+// Session của một agent: mọi tệp nó đã sửa trong worktree này qua mọi lượt, mỗi tệp một thẻ;
+// trong thẻ, diff xếp theo từng lượt (cũ → mới) kèm câu đã hỏi, bấm để xem cả lượt đó.
+function tlSessionPane(id) {
+  const a = MN.agents.find((x) => x.nodeId === id), ts = TL.turns.filter((t) => t.nodeId === id).sort((x, y) => x.ts - y.ts);
+  const title = a?.title || ts[0]?.title || 'Agent', agent = a?.agent || ts[0]?.agent || '', work = new Set((gitD?.status.files || []).map((f) => f.path));
+  const files = new Map();
+  for (const t of ts) for (const f of t.files) {
+    const g = files.get(f.path) || { path: f.path, st: f.st || 'M', add: 0, del: 0, last: 0, parts: [] };
+    if (!g.parts.length) g.st = f.st || 'M';   // tệp mới tạo ở lượt đầu tiên chạm nó vẫn là A
+    g.add += f.add | 0; g.del += f.del | 0; g.last = t.ts; g.parts.push({ t, f });
+    files.set(f.path, g);
+  }
+  const list = [...files.values()].sort((x, y) => y.last - x.last || x.path.localeCompare(y.path)), [A, D] = tlSum(list);
+  const ST = { running: 'Running', idle: 'Waiting for input', stopped: 'Stopped' };
+  const bar = `<div class="ex-crumb rv-bar tl-bar"><button data-tl="now" title="Back to the uncommitted changes">← Now</button>${tlMk(agent)}<span class="tl-nm" title="${esc(title)}">${esc(title)}</span>
+    <span class="meta">${a ? `${esc(ST[a.status] || a.status)} · ` : ''}${tlN(ts.length, 'turn')} · ${tlFiles(list.length)} ${tlAd(A, D)}</span><span style="flex:1"></span>
+    ${MN.on && a ? `<button data-tl="chat" data-node="${esc(id)}" title="Open this agent in the chat panel">Open chat</button>` : ''}</div>`;
+  if (!ts.length) {
+    const why = !a ? 'This agent is no longer on the canvas.'
+      : TL.loaded ? 'This session has not changed any files in this worktree yet.' : 'Loading the session…';
+    return bar + `<div class="ex-body diff rv"><div class="ex-empty" style="height:100%">${why}</div></div>`;
+  }
+  const turns = `<div class="tl-intent open tl-sturns"><div class="lb">Turns that changed files</div>${[...ts].reverse().map((t) => {
+    const [ta, td] = tlSum(t.files), q = t.prompt.trim().split('\n')[0] || (t.images ? '(image)' : '(no text)');
+    return `<div class="tl-st" data-tl="t:${esc(t.id)}" title="${esc(`See everything this turn changed\n${tlClip(t.prompt, 500)}`)}"><span class="tm">${esc(tlDay(t.ts))} ${tlHm(t.ts)}</span>
+      <span class="q">${esc(tlClip(q, 200))}</span><span class="n">${tlFiles(t.files.length)}</span>${tlAd(ta, td)}${t.running ? '<span class="run">working…</span>' : ''}</div>`;
+  }).join('')}</div>`;
+  const by = tlByPath();
+  const cards = list.map((g) => {
+    const body = g.parts.map(({ t, f }) => (g.parts.length > 1 || ts.length > 1
+      ? `<div class="tl-sseg" data-tl="t:${esc(t.id)}" title="${esc(`See everything this turn changed\n${tlClip(t.prompt, 500)}`)}"><span class="tm">${esc(tlDay(t.ts))} ${tlHm(t.ts)}</span><span class="q">${esc(tlClip(t.prompt.trim().split('\n')[0] || '(no text)', 160))}</span>${tlAd(f.add | 0, f.del | 0)}</div>` : '')
+      + tlFileBody(f)).join('');
+    const chips = (work.has(g.path) ? '<span class="chip warn" title="This file still has uncommitted changes in the working tree">uncommitted</span>' : '') + tlChip(g.path, by, true);
+    return tlCard(`ts:${id}:${g.path}`, g.path, g.st, chips, tlAd(g.add, g.del), body, 'data-tlfile');
+  }).join('');
+  return bar + `<div class="ex-body diff rv">${turns}${cards}</div>`;
 }
 function tlCommitPane(c) {
   const inf = TL.info?.at === c.h ? TL.info : null, files = inf?.files || [], by = tlByPath();
@@ -3336,7 +3421,7 @@ function tlClick(b) {
     const p = b.dataset.path, sha = b.dataset.sha, c = TL.flog?.commits.find((x) => x.h === sha);
     return exOpen({ id: `d:${sha}:${p}`, kind: 'diff', sha, path: p, file: p, subject: c?.s || '', author: c?.a || '', when: c?.t || 0 });
   }
-  TL.sel = k; TL.more = false;
+  TL.sel = k; TL.more = false; TL.want = null;
   if (k.startsWith('c:')) tlLoadCommit(k.slice(2));
   if (k.startsWith('p:')) { if (TL.flog?.at !== k.slice(2)) TL.flog = null; tlLoadFile(k.slice(2)); }
   tlPaint();
