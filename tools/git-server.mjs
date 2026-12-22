@@ -42,13 +42,15 @@ function sh(cmd, args) {
 }
 
 // ─── Settings ──────────────────────────────────────────────────────────────
-// { extra: [repo dir], groups: [{ id, name, path, repos, addedAt }], linkNodeModules,
+// { extra: [repo dir], groups: [{ id, name, path, repos, dropped, addedAt }], linkNodeModules,
 //   accounts: [{ id, service, host, username, email, name, protocol, addedAt }], cloneDir }
 // `linkNodeModules`: a new worktree gets symlinks to the main worktree's node_modules
 // (every folder with a tracked package.json). Off by default — npm install inside the
 // worktree would then write into the main worktree's packages.
 const CONF_FILE = process.env.GITMENORAH_CONF || join(homedir(), '.config', 'gitmenorah', 'git.json');
 let linkDeps = false;
+
+const absDirs = (v) => (Array.isArray(v) ? v : []).filter((d) => typeof d === 'string' && isAbsolute(d));
 
 export async function loadGitConf() {
   try {
@@ -57,7 +59,7 @@ export async function loadGitConf() {
     if (Array.isArray(c.groups)) {
       gitGroups = c.groups.filter((g) => g && typeof g.id === 'string' && typeof g.name === 'string' && typeof g.path === 'string' && isAbsolute(g.path))
         .map((g) => ({ id: g.id, name: g.name, path: g.path, addedAt: Number(g.addedAt) || 0,
-          repos: (Array.isArray(g.repos) ? g.repos : []).filter((d) => typeof d === 'string' && isAbsolute(d)) }));
+          repos: absDirs(g.repos), dropped: absDirs(g.dropped) }));
     }
     linkDeps = c.linkNodeModules === true;
     if (Array.isArray(c.accounts)) gitAccounts = c.accounts.filter((a) => a && SERVICES[a.service] && HOST_RE.test(a.host || '') && USER_RE.test(a.username || ''));
@@ -83,7 +85,7 @@ export async function seedGitConf({ extra = [], groups = [], linkNodeModules = f
     const P = resolve(g.path);
     if (!existsSync(P) || gitGroups.some((x) => x.path === P)) continue;
     gitGroups.push({ id: 'p' + (Date.now() + gitGroups.length).toString(36), name: g.name || basename(P), path: P,
-      repos: Array.isArray(g.repos) ? g.repos : (await scanRepos(P)).repos, addedAt: Date.now() });
+      repos: Array.isArray(g.repos) ? g.repos : (await scanRepos(P)).repos, dropped: [], addedAt: Date.now() });
   }
   linkDeps = !!linkNodeModules;
   await saveConf();
@@ -241,7 +243,7 @@ const gitLines = async (cwd, args) => { const r = await git(cwd, args); return r
 
 // Repo = repo của các nhóm project + repo người dùng tự thêm (lưu ở git.json).
 let gitExtra = [];
-let gitGroups = [];   // { id, name, path, repos: [thư mục repo], addedAt } — xem gitGroupOp
+let gitGroups = [];   // { id, name, path, repos: [thư mục repo], dropped: [repo đã gỡ], addedAt } — xem gitGroupOp
 let gitReposP = null;
 
 async function discoverRepos() {
@@ -1708,7 +1710,7 @@ async function gitClone(b) {
     clearTimeout(kill);
     if (ok) {
       const g = gitGroups.find((x) => dir.startsWith(x.path + sep));
-      if (g) { if (!g.repos.includes(dir)) g.repos.push(dir); }
+      if (g) { if (!g.repos.includes(dir)) g.repos.push(dir); g.dropped = g.dropped.filter((d) => d !== dir); }
       else if (!gitExtra.includes(dir)) gitExtra.push(dir);
       await saveConf();
       gitReposP = null;
@@ -1777,7 +1779,8 @@ async function groupPath(raw) {
 }
 
 function groupsView() {
-  return { groups: gitGroups.map((g) => ({ id: g.id, name: g.name, path: g.path, addedAt: g.addedAt, repos: g.repos.length, missing: !existsSync(g.path) })) };
+  return { groups: gitGroups.map((g) => ({ id: g.id, name: g.name, path: g.path, addedAt: g.addedAt, repos: g.repos.length, missing: !existsSync(g.path),
+    dropped: g.dropped.filter((d) => existsSync(join(d, '.git'))) })) };
 }
 
 // Xem trước: repo tìm thấy + repo nào đã có trong danh sách (không thêm lần nữa).
@@ -1809,7 +1812,8 @@ function groupName(v, id) {
 }
 
 // Thêm (path + name), đổi tên (id + name), quét lại (id + rescan), gỡ khỏi danh sách (id +
-// remove), gỡ một repo khỏi project (id + drop: thư mục repo; quét lại thì nó quay về).
+// remove), gỡ một repo khỏi project (id + drop: thư mục repo; quét lại vẫn bỏ qua nó), thêm
+// lại repo đã gỡ (id + restore: thư mục repo).
 // Không xoá gì trên đĩa.
 async function gitGroupOp(body) {
   let g = null;
@@ -1820,9 +1824,15 @@ async function gitGroupOp(body) {
     else if (body.drop) {
       if (!g.repos.includes(body.drop)) throw new Error('This repository is no longer in the project — refresh the page.');
       g.repos = g.repos.filter((d) => d !== body.drop);
+      if (!g.dropped.includes(body.drop)) g.dropped.push(body.drop);
+    } else if (body.restore) {
+      if (!g.dropped.includes(body.restore)) throw new Error('This repository was not removed from the project — refresh the page.');
+      if (!existsSync(join(body.restore, '.git'))) throw new Error(`${body.restore} is no longer a git repository.`);
+      g.dropped = g.dropped.filter((d) => d !== body.restore);
+      if (!g.repos.includes(body.restore)) g.repos = [...g.repos, body.restore].sort((a, b) => a.localeCompare(b));
     } else if (body.rescan) {
       if ((await kindOf(g.path)) !== 'dir') throw new Error(`Folder not found: ${g.path}`);
-      g.repos = (await scanRepos(g.path)).repos;
+      g.repos = (await scanRepos(g.path)).repos.filter((d) => !g.dropped.includes(d));
     } else g.name = groupName(body.name, g.id);
   } else {
     const P = await groupPath(body.path);
@@ -1831,7 +1841,7 @@ async function gitGroupOp(body) {
     const name = groupName(body.name);
     const { repos } = await scanRepos(P);
     if (!repos.length) throw new Error('No git repositories found in this folder.');
-    g = { id: 'p' + Date.now().toString(36), name, path: P, repos, addedAt: Date.now() };
+    g = { id: 'p' + Date.now().toString(36), name, path: P, repos, dropped: [], addedAt: Date.now() };
     gitGroups.push(g);
   }
   await saveConf();

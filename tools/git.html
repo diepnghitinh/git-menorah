@@ -208,8 +208,7 @@
   .gd-wtb .gk-ic{width:13px;height:13px;transition:transform .12s}
   .gd-wtb.shut .gk-ic{transform:rotate(-90deg)}
   .gd-t td.rm{width:1px;padding:4px 10px 4px 0}
-  button.gd-rm{border:none;background:none;padding:4px;line-height:0;color:var(--faint);opacity:0}
-  .gd-t tr:hover button.gd-rm,button.gd-rm:focus-visible{opacity:1}
+  button.gd-rm{border:none;background:none;padding:4px;line-height:0;color:var(--faint)}
   button.gd-rm:hover:not(:disabled){background:var(--hover);color:var(--text)}
   .gd-rm .gk-ic{width:14px;height:14px}
   .gd-empty{padding:56px 24px;text-align:center;color:var(--faint)}
@@ -1481,7 +1480,9 @@ function gkRepoMenu(b) {
     g && '-', g && { hd: `Project: ${g.name}` },
     g && { label: 'Fetch all repositories in this project', disabled: gitBusy, act: () => gitFetchAll(gitList.filter((r) => r.group === g.id), g.name) },
     g && { label: 'Rescan the folder', title: g.path, act: () => gkRescanGroup(g) },
+    g && gkRestoreItem(b, g),
     g && { label: 'Rename project…', act: () => gkRenameGroup(g) },
+    g && { label: `Remove ${cur.label} from this project…`, danger: true, title: cur.dir, act: () => gkRemoveRepo(cur) },
     g && { label: 'Remove project from the list…', danger: true, act: () => gkRemoveGroup(g) },
     cur?.extra && { label: `Remove ${cur.label} from the list`, danger: true, act: gkRemoveExtra },
   ]);
@@ -4252,13 +4253,28 @@ async function gkRemoveGroup(g) {
   toast(`Removed ${g.name} from the list`);
   gitLoadList();
 }
-// Gỡ một repo khỏi project của nó (hay khỏi "Other repositories") — trang Projects.
+// Repo đã gỡ khỏi project: mục menu mở danh sách để thêm lại (falsy khi chưa gỡ repo nào).
+function gkRestoreItem(at, g) {
+  if (!g.dropped?.length) return null;
+  // Menu mở lại sau khi trang vẽ lại thì nút cũ đã rời DOM: neo theo vị trí lúc bấm.
+  const box = at.getBoundingClientRect();
+  return { label: 'Add back a removed repository…', sub: String(g.dropped.length), act: () => gitMenu({ getBoundingClientRect: () => box }, [
+    { hd: `Removed from ${g.name}` },
+    ...g.dropped.map((d) => ({ label: d.startsWith(g.path + '/') ? d.slice(g.path.length + 1) : d.split('/').pop(), title: d, act: () => gkRestoreRepo(g, d) })),
+  ]) };
+}
+async function gkRestoreRepo(g, dir) {
+  try { await gkGroupCall({ id: g.id, restore: dir }); } catch (e) { return toast(e.message); }
+  toast(`Added ${dir.split('/').pop()} back to ${g.name}`);
+  gitLoadList();
+}
+// Gỡ một repo khỏi project của nó (hay khỏi "Other repositories") — trang Projects và menu repo.
 async function gkRemoveRepo(r) {
   const g = r.group && gitGroups.find((x) => x.id === r.group);
   const from = g ? g.name : 'Other repositories';
   const ok = await gitDialog({
     title: `Remove ${r.label} from ${from}?`, ok: 'Remove', okClass: 'danger',
-    html: `<div class="sub">Nothing on disk is deleted.${g ? ' Rescanning the project folder adds it back.' : ''}</div>
+    html: `<div class="sub">Nothing on disk is deleted.${g ? ' It stays out when the project folder is rescanned; add it back any time from the project menu.' : ''}</div>
       <div class="gd-name">${esc(r.dir)}</div>`,
     beforeOk: async () => {
       try {
@@ -4270,7 +4286,12 @@ async function gkRemoveRepo(r) {
   });
   if (!ok) return;
   gkDashOpen.delete(r.id);
-  if (gitSel?.repo === r.id) gitSel = null;
+  // Đang xem chính repo vừa gỡ: sang repo khác cùng project, hết thì gitLoadList chọn repo đầu danh sách.
+  if (gitSel?.repo === r.id) {
+    const next = g && gitList.find((x) => x.group === g.id);
+    gitSel = next ? { repo: next.id, wt: '' } : null;
+    gitSaveSel();
+  }
   toast(`Removed ${r.label} from ${from}`);
   gitLoadList();
 }
@@ -4454,6 +4475,7 @@ $('gkDash').addEventListener('click', (e) => {
       if (!g) return;
       return gitMenu(b, [{ hd: g.name },
         { label: 'Rescan the folder', title: g.path, act: () => gkRescanGroup(g) },
+        gkRestoreItem(b, g),
         { label: 'Rename project…', act: () => gkRenameGroup(g) },
         { label: 'Remove project from the list…', danger: true, act: () => gkRemoveGroup(g) }]);
     }
