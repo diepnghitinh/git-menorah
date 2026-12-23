@@ -114,7 +114,7 @@ GitMenorah treats worktrees as the default way to work, not an advanced trick.
 - **Stage, unstage or discard** any file or folder in the working tree. Discard always shows the exact `git restore` / `git clean` commands first and never deletes untracked secret files such as `.env.local`.
 - **Branches, remotes and stashes** in one sidebar, with fetch, pull, push, stash and pop.
 - **Review before run.** Every action opens a dialog with the exact `git` commands and any warnings. **Command history** in the bottom tray records what ran and what it printed.
-- **Project groups.** Add every repository of a multi-repo product once, then fetch all of them in one click. Take a repository out of its project with **✕** on the Projects page or from the repository menu; nothing on disk is deleted, rescans leave it out, and the project menu adds it back.
+- **Project groups.** Add every repository of a multi-repo product once, then fetch all of them in one click. Take a repository out of its project with **✕** on the Projects page or in the repository menu (hover a row), where each project also folds; nothing on disk is deleted, rescans leave it out, and the project menu adds it back.
 - **Clone from URL.** Paste an HTTPS or SSH URL, or pick from the repositories of a signed-in account (`⇧⌘C`).
 - **Gitflow guard.** In repositories that have a `develop` branch, `main`, `master`, `staging` and `prod` only take changes through pull requests, and merging `develop` into them is refused. Repositories without `develop` are left alone.
 

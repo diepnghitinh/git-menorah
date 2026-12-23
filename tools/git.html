@@ -756,6 +756,23 @@
   .gk-menu.pinned .ft{flex:none;border-top:1px solid var(--border);margin-top:4px;padding-top:4px}
   .gk-menu .hd{padding:5px 10px 3px;font-size:10.5px;color:var(--faint);font-weight:700;text-transform:uppercase;letter-spacing:.05em;
     overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  /* Hàng có nút ✕ (hiện khi rê chuột) và đầu nhóm gập được. Chỗ của ✕ luôn chừa sẵn để chữ không xô. */
+  .gk-menu [hidden]{display:none!important}
+  .gk-menu .row{display:flex;align-items:center;border-radius:6px}
+  .gk-menu .row > .it{flex:1;min-width:0;padding-right:4px}
+  .gk-menu .row:hover{background:var(--accent-soft)}
+  .gk-menu .row .it:hover:not(:disabled){background:none}
+  .gk-menu .rx{flex:none;border:none;background:none;padding:4px;margin-right:4px;border-radius:5px;line-height:0;color:var(--faint);opacity:0}
+  .gk-menu .row:hover .rx,.gk-menu .rx:focus-visible{opacity:1}
+  .gk-menu .rx:hover:not(:disabled){background:var(--danger-soft);color:var(--danger)}
+  .gk-menu .rx .gk-ic{width:13px;height:13px}
+  .gk-menu .row.gh:hover{background:var(--hover)}
+  .gk-menu .tg{flex:1;min-width:0;display:flex;align-items:center;gap:8px;border:none;background:none;padding:5px 4px 5px 10px;text-align:left;
+    font-size:10.5px;color:var(--faint);font-weight:700;text-transform:uppercase;letter-spacing:.05em}
+  .gk-menu .tg:hover:not(:disabled){color:var(--text)}
+  .gk-menu .tg .tw{width:14px;flex:none;display:flex;justify-content:center}
+  .gk-menu .tg .t{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .gk-menu .tg .n{flex:none;font-weight:500;letter-spacing:0}
 
   .gk-hist{border-top:1px solid var(--border);background:var(--subtle);flex:none}
   .gk-hist-h{display:flex;align-items:center;gap:10px;padding:6px 14px;font-size:12px;cursor:pointer;user-select:none;color:var(--muted)}
@@ -1493,12 +1510,17 @@ function gkSelectWtPath(p) {
 function gkRepoMenu(b) {
   const cur = gitList.find((r) => r.id === gitSel?.repo);
   const g = cur?.group && gitGroups.find((x) => x.id === cur.group);
-  const item = (r) => ({ html: `${esc(r.label)} ${gitBadges(r)}`, check: r.id === gitSel?.repo, sub: r.status?.branch || '', title: r.dir, act: () => gkSelect(r.id, '') });
-  const sec = (hd, repos, empty) => (repos.length ? [{ hd }, ...repos.map(item)] : empty ? [{ hd }, empty] : []);
+  const item = (r) => ({ html: `${esc(r.label)} ${gitBadges(r)}`, check: r.id === gitSel?.repo, sub: r.status?.branch || '', title: r.dir, act: () => gkSelect(r.id, ''),
+    del: { title: `Remove ${r.label} from the list…`, act: () => gkRemoveRepo(r) } });
+  // Nhóm gập / mở ngay trong menu, nhớ cùng các mục gập ở thanh trái (khoá R:<id nhóm>).
+  const sec = (id, hd, repos, empty, del) => (repos.length || empty ? [
+    { hd, n: repos.length, del, shut: gitClosed.has('R:' + id), fold: (shut) => { shut ? gitClosed.add('R:' + id) : gitClosed.delete('R:' + id); gitSaveUi(); } },
+    ...(repos.length ? repos.map(item) : [empty])] : []);
   gitMenu(b, [
-    ...gitGroups.flatMap((x) => sec(x.name, gitList.filter((r) => r.group === x.id),
-      { label: x.missing ? 'Folder not found — remove from the list…' : 'No repositories of its own — remove from the list…', danger: true, title: x.path, act: () => gkRemoveGroup(x) })),
-    ...sec('Other repositories', gitList.filter((r) => r.extra)),
+    ...gitGroups.flatMap((x) => sec(x.id, x.name, gitList.filter((r) => r.group === x.id),
+      { label: x.missing ? 'Folder not found — remove from the list…' : 'No repositories of its own — remove from the list…', danger: true, title: x.path, act: () => gkRemoveGroup(x) },
+      { title: `Remove project ${x.name} from the list…`, act: () => gkRemoveGroup(x) })),
+    ...sec('other', 'Other repositories', gitList.filter((r) => r.extra)),
     '-',
     gitView === 'repo' && { label: 'Projects overview', act: () => gkSetView('projects') },
     { label: 'Add project folder…', act: gkAddGroupDialog },
@@ -1636,7 +1658,9 @@ function gkSwitchTo(name, remote) {
 }
 
 // ── Menu ngữ cảnh dùng chung ──
-// items: { label | html, act, sub, check, disabled, danger, title } · '-' · { hd } · falsy (bỏ qua)
+// items: { label | html, act, sub, check, disabled, danger, title, del } · '-' · { hd } · falsy (bỏ qua)
+// `del: { title, act }` = nút ✕ ở cuối hàng, hiện khi rê chuột.
+// { hd, n, shut, fold(shut), del } = đầu nhóm gập được: ẩn / hiện các mục tới đầu nhóm hay vạch kế tiếp.
 let gkMenuEl = null;
 function gitMenuClose() { gkMenuEl?.remove(); gkMenuEl = null; }
 function gitMenu(at, items) {
@@ -1646,12 +1670,21 @@ function gitMenu(at, items) {
   const acts = [];
   const m = document.createElement('div');
   m.className = 'gk-menu';
+  const row = (it, body, cls = '') => {
+    if (!it.del) return cls ? `<div class="row ${cls}">${body}</div>` : body;
+    acts.push(it.del);
+    return `<div class="row ${cls}">${body}<button class="rx" data-i="${acts.length - 1}" title="${esc(it.del.title)}" aria-label="${esc(it.del.title)}">${ic('x')}</button></div>`;
+  };
   const html = (xs) => xs.map((it) => {
     if (it === '-') return '<hr>';
+    if (it.fold) {
+      acts.push(it);
+      return row(it, `<button class="tg" data-fold="${acts.length - 1}" aria-expanded="${!it.shut}"><span class="tw">${ic('down', 'gk-tw' + (it.shut ? ' shut' : ''))}</span><span class="t">${esc(it.hd)}</span><span class="n">${it.n}</span></button>`, 'gh');
+    }
     if (it.hd) return `<div class="hd">${esc(it.hd)}</div>`;
     acts.push(it);
-    return `<button class="it ${it.danger ? 'danger' : ''}" data-i="${acts.length - 1}" ${it.disabled ? 'disabled' : ''} ${it.title ? `title="${esc(it.title)}"` : ''}>
-      ${hasCk ? `<span class="ck">${it.check ? ic('check') : ''}</span>` : ''}<span class="lb">${it.html || esc(it.label)}</span>${it.sub ? `<span class="sb">${esc(it.sub)}</span>` : ''}</button>`;
+    return row(it, `<button class="it ${it.danger ? 'danger' : ''}" data-i="${acts.length - 1}" ${it.disabled ? 'disabled' : ''} ${it.title ? `title="${esc(it.title)}"` : ''}>
+      ${hasCk ? `<span class="ck">${it.check ? ic('check') : ''}</span>` : ''}<span class="lb">${it.html || esc(it.label)}</span>${it.sub ? `<span class="sb">${esc(it.sub)}</span>` : ''}</button>`);
   }).join('').replace(/(<hr>)+/g, '<hr>').replace(/^<hr>|<hr>$/g, '');
   // Mục `pin` đứng yên ở đáy menu, phần trên cuộn — danh sách nhánh dài không đẩy chúng khuất.
   const pin = items.filter((it) => it.pin);
@@ -1661,12 +1694,29 @@ function gitMenu(at, items) {
   } else m.innerHTML = html(items);
   document.body.appendChild(m);
   const r = at.getBoundingClientRect ? at.getBoundingClientRect() : { left: at.clientX, top: at.clientY, bottom: at.clientY };
-  let x = r.left, y = r.bottom + 4;
-  if (x + m.offsetWidth > innerWidth - 8) x = Math.max(8, innerWidth - m.offsetWidth - 8);
-  if (y + m.offsetHeight > innerHeight - 8) y = Math.max(8, r.top - m.offsetHeight - 4);
-  m.style.left = x + 'px';
-  m.style.top = y + 'px';
+  const place = () => {
+    let x = r.left, y = r.bottom + 4;
+    if (x + m.offsetWidth > innerWidth - 8) x = Math.max(8, innerWidth - m.offsetWidth - 8);
+    if (y + m.offsetHeight > innerHeight - 8) y = Math.max(8, r.top - m.offsetHeight - 4);
+    m.style.left = x + 'px';
+    m.style.top = y + 'px';
+  };
+  const fold = (t, shut) => {
+    for (let n = t.parentElement.nextElementSibling; n && !n.matches('hr, .hd, .gh'); n = n.nextElementSibling) n.hidden = shut;
+    t.setAttribute('aria-expanded', String(!shut));
+    t.querySelector('.gk-tw').classList.toggle('shut', shut);
+  };
+  m.style.minWidth = m.offsetWidth + 'px';   // đo lúc mọi nhóm còn mở: gập / mở không làm menu đổi bề ngang
+  for (const t of m.querySelectorAll('[data-fold]')) if (acts[+t.dataset.fold].shut) fold(t, true);
+  place();
   m.addEventListener('click', (e) => {
+    const t = e.target.closest('[data-fold]');
+    if (t) {
+      const shut = t.getAttribute('aria-expanded') === 'true';
+      fold(t, shut);
+      acts[+t.dataset.fold].fold(shut);
+      return place();
+    }
     const b = e.target.closest('[data-i]');
     if (!b || b.disabled) return;
     gitMenuClose();
