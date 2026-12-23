@@ -74,8 +74,13 @@ const AgentDock = {
 
   async open(nodeId, { focus = true } = {}) {
     if (this.a?.nodeId === nodeId) return focus && this.chat?.input.focus();
+    // Đang chờ danh sách agent: git.html có thể vừa đổi worktree (bấm agent ở worktree khác) — mode()
+    // không được tự chọn agent khác đè lên; lần mở sau cùng thắng.
+    this.opening = nodeId;
     let a;
     try { a = (await window.menorah.agents()).find((x) => x.nodeId === nodeId); } catch {}
+    if (this.opening !== nodeId) return;
+    this.opening = null;
     if (!a) { this.dropTab(nodeId); return toast('This agent is no longer on any canvas.'); }
     if (a.agent === 'shell') return this.app.goNode(a.projectId, a.nodeId, a.canvasId);
     this.close(true);
@@ -346,7 +351,7 @@ const AgentDock = {
   // Chọn agent cho repo đang xem: agent nhớ từ lần trước (khởi động) nếu thuộc repo, rồi agent mở gần
   // nhất ở repo này, rồi tab đầu tiên của repo. Không có thì khung trống. Danh sách agent chưa về: chờ update().
   choose() {
-    if (!this.agents.length) return;
+    if (!this.agents.length || this.opening) return;
     const by = new Map(this.agents.filter((x) => x.agent !== 'shell').map((x) => [x.nodeId, x]));
     const ok = (id) => !!id && by.has(id) && this.mine(by.get(id));
     const tabs = this.tabs.filter(ok), last = this.lastBy[this.roots[0]];

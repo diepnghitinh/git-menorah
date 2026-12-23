@@ -594,12 +594,39 @@
   .tl-se .rv-file{margin-bottom:0}
   :is(.tl-intent,.tl-why,.tl-se-h,.tl-se-q,.tl-se-w,.tl-se-m,.tl-sseg){font-family:var(--sans)}
   /* Session của một agent: chip ở cột Timeline, danh sách lượt và nhãn lượt trong từng thẻ tệp. */
-  .tl-ses{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
-  .tl-ses .lb{font-size:10.5px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--faint);margin-right:2px}
-  .tl-ses .chip{max-width:100%;font-size:11px;padding:1px 6px;gap:4px}
-  .tl-ses .chip .t{min-width:0;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .tl-ses .chip .n{font:10.5px var(--mono);color:var(--faint)}
-  .tl-ses .chip.on{background:var(--accent-soft);color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+  /* Session của một agent: cây tệp đã sửa bên trái, tệp đang chọn bên phải (Changes | Content). */
+  .ts-wrap{display:flex;flex:1;min-height:0}
+  .ts-side{width:250px;flex:none;overflow:auto;border-right:1px solid var(--line);background:var(--panel);padding-bottom:16px;font-size:12.5px}
+  .ts-sec,.ts-g{display:flex;align-items:center;gap:5px;padding:0 10px;min-height:26px;user-select:none}
+  .ts-sec{font-size:10.5px;font-weight:650;text-transform:uppercase;letter-spacing:.05em;color:var(--faint);margin-top:4px}
+  .ts-sec[data-ts]{cursor:pointer;margin-top:10px;border-top:1px solid var(--line)}
+  .ts-g{cursor:pointer;font-weight:600;color:var(--text);min-width:0}
+  .ts-g:hover,.ts-sec[data-ts]:hover{background:var(--hover)}
+  .ts-g .nm{flex:none;max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .ts-g .sub{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:11px var(--mono);font-weight:400;color:var(--faint)}
+  :is(.ts-g,.ts-d) .n{margin-left:auto;padding-left:6px;font:10.5px var(--mono);color:var(--faint);flex:none}
+  .ts-g .gk-tw,.ts-sec .gk-tw{width:10px;height:10px}
+  .ts-side .ex-it{height:23px;padding-right:8px}
+  .ts-f .ad{font:10.5px var(--mono);white-space:nowrap;margin-left:auto;padding-left:6px;flex:none}
+  .ts-f .ad .a{color:var(--ok)} .ts-f .ad .d{color:var(--danger)}
+  .ts-f .mk{margin-left:0!important;padding-left:5px;width:14px;text-align:center}
+  .ts-f .nm{color:var(--text)}
+  .ts-side .tl-st{padding:4px 10px;border-top:1px solid var(--line);font-size:12px}
+  .ts-view{flex:1;min-width:0;display:flex;flex-direction:column}
+  .ts-view .ex-body{flex:1;min-height:0}
+  .ts-vh{display:flex;align-items:center;gap:6px;padding:5px 10px;border-bottom:1px solid var(--line);background:var(--panel);font-size:12.5px;flex:none;min-height:34px}
+  .ts-vh .p{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:12px var(--mono)}
+  .ts-vh .p .d{color:var(--faint)}
+  .ts-vh .st{width:16px;height:16px;border-radius:4px;font:700 10px/16px var(--mono);text-align:center;flex:none;background:var(--warn-soft);color:var(--warn)}
+  .ts-vh .st.A{background:var(--ok-soft);color:var(--ok)} .ts-vh .st.D{background:var(--danger-soft);color:var(--danger)}
+  .ts-vh .ad{font:11.5px var(--mono);white-space:nowrap}
+  .ts-vh .ad .a{color:var(--ok);font-weight:600} .ts-vh .ad .d{color:var(--danger);font-weight:600}
+  .ts-vh .chip{font-size:10px;padding:0 6px;flex:none}
+  .ts-vh button{padding:2px 9px;font-size:11.5px;white-space:nowrap;flex:none}
+  .ts-part{border:1px solid var(--border);border-radius:8px;background:var(--panel);margin-bottom:10px;overflow:hidden}
+  .ts-part .msg{padding:14px}
+  .ex-body.ts-text{overflow:auto;background:var(--panel)}
+  .ex-body.ts-text .msg{padding:16px}
   .tl-focus b.sans{font-family:inherit;font-weight:600}
   .tl-sturns .tl-st{display:flex;align-items:baseline;gap:8px;padding:5px 0;border-top:1px solid var(--line);font-size:12.5px;cursor:pointer;min-width:0}
   .tl-sturns .lb + .tl-st{border-top:0}
@@ -1860,35 +1887,46 @@ const rvScrollTo = (rel) => $('exView').querySelector(`.rv-file[data-path="${CSS
 // Mở diff WIP của một tệp agent đã sửa (đường dẫn tuyệt đối) thành một tab của IDE. follow = app tự gửi khi
 // agent vừa sửa tệp (Follow): chỉ khi đang ở IDE đúng worktree đó và không gõ ở khung Commit; không đổi repo,
 // không báo lỗi. Tab Review đang mở thì cuộn tới tệp đó thay vì mở tab mới.
-async function mnOpenDiff(p, follow) {
+async function mnOpenDiff(p, follow, nodeId, cwd) {
   if (follow) {
     const loc = gkWtRoots().filter((w) => gkUnder(p, w.path)).sort((a, b) => b.path.length - a.path.length)[0];
     const busy = gitView !== 'repo' || !gkIde() || $('exScm').contains(document.activeElement);
     if (!loc || loc.wt !== (gitSel?.wt || '') || busy) return gkIde() && mnRefreshSoon();
     await gitLoadDetail();
-  } else if (!(await mnLocate(p))) return toast('This file is not in a repository on this page.');
+  } else if (!(await mnLocate(p))) {
+    // Tệp ở repo nối bằng symlink / ngoài các repo trên trang: xem trong session của agent đã sửa nó.
+    return nodeId ? mnShowSession(nodeId, cwd, p) : toast('This file is not in a repository on this page.');
+  }
   if (!gitD) return;
   const rel = p.slice(normPath(gkCurRoot()).length + 1), f = gitD.status.files.find((x) => x.path === rel);
-  if (!f) { if (!follow) toast(`No uncommitted changes in ${rel} — it may already be committed.`); return; }
+  if (!f) {
+    if (!follow && nodeId) return mnShowSession(nodeId, cwd, p);   // đã commit: vẫn xem được thay đổi của session
+    if (!follow) toast(`No uncommitted changes in ${rel} — it may already be committed.`);
+    return;
+  }
   if (follow && exActive()?.kind === 'review') { await exLoadReview(true); return rvScrollTo(rel); }
   exOpenWork(rel, f.xy !== '??' && f.xy !== 'UU' && f.xy[1] === '.', !follow);
 }
-// Bấm một agent (cột Agents): tab Review hiện session của nó — mọi tệp agent đã sửa qua các lượt.
+// Bấm một agent (cột Agents) hay nút Review của khung Chat: tab Review hiện session của nó — cây mọi tệp
+// agent đã sửa qua các lượt (kể cả repo nối bằng symlink), file: tệp chọn sẵn (đường dẫn tuyệt đối).
 // Agent ở worktree khác thì sang worktree đó trước; mốc đặt sẵn trong TL.want để khỏi bị reset về Now.
-async function mnShowSession(id) {
-  const a = MN.agents.find((x) => x.nodeId === id);
-  if (!a || a.agent === 'shell') return;
-  const own = gkWtRoots().filter((w) => gkUnder(a.cwd, w.path)).sort((x, y) => y.path.length - x.path.length)[0];
+// Danh sách agent của trang chưa kịp có agent (vừa chuyển sang tab Project): dùng cwd app gửi kèm.
+async function mnShowSession(id, cwd0, file) {
+  const a = MN.agents.find((x) => x.nodeId === id), cwd = a?.cwd || (cwd0 ? normPath(cwd0) : '');
+  if (a?.agent === 'shell' || !cwd) return;
+  const own = gkWtRoots().filter((w) => gkUnder(cwd, w.path)).sort((x, y) => y.path.length - x.path.length)[0];
   if (!own || own.wt !== (gitSel?.wt || '') || !gkIde() || gitView !== 'repo') {
-    if (!(await mnLocate(a.cwd))) return toast('The agent\'s folder is not in a repository on this page.');
+    if (!(await mnLocate(cwd))) return toast('The agent\'s folder is not in a repository on this page.');
   }
+  if (file) { TS.node = id; TS.sel = file; TS.mode = 'diff'; }
   const k = 'a:' + id, key = `${gitSel.repo}|${gitSel.wt || ''}`;
   if (key === TL.key) { TL.sel = k; TL.more = false; TL.want = null; } else TL.want = { key, k };
   if (gitUi.tlOff) { gitUi.tlOff = false; gitSaveUi(); }
   if (exActive()?.kind === 'review') { tlPaint(); exLoadReview(true); } else exShow(EX_REVIEW);
 }
-// Nút Review của khung Chat: tab Review của worktree agent đang chạy.
-async function mnOpenReview(cwd) {
+// Nút Review của khung Chat: session của agent đó; không rõ agent thì tab Review của worktree chứa cwd.
+async function mnOpenReview(cwd, nodeId) {
+  if (nodeId) return mnShowSession(nodeId, cwd);
   if (cwd && !(await mnLocate(cwd))) return toast('The agent\'s folder is not in a repository on this page.');
   if (!cwd && (!gkIde() || gitView !== 'repo')) gkSetMode('ide');
   exShow(EX_REVIEW);
@@ -1911,9 +1949,10 @@ if (window.parent !== window) {
       gkRenderAgents(); gkRenderRight();
       if (gkIde()) { exRenderSide(); if (exActive()?.kind === 'review') exRenderMain(true); }
       if (grew && gkIde()) mnRefreshSoon();
-    } else if (m.type === 'menorah:open-diff' && typeof m.path === 'string') mnOpenDiff(normPath(m.path), !!m.follow);
-    else if (m.type === 'menorah:timeline') tlTake(m);
-    else if (m.type === 'menorah:open-review') mnOpenReview(typeof m.cwd === 'string' ? normPath(m.cwd) : '');
+    } else if (m.type === 'menorah:open-diff' && typeof m.path === 'string') {
+      mnOpenDiff(normPath(m.path), !!m.follow, typeof m.nodeId === 'string' ? m.nodeId : null, typeof m.cwd === 'string' ? m.cwd : '');
+    } else if (m.type === 'menorah:timeline') tlTake(m);
+    else if (m.type === 'menorah:open-review') mnOpenReview(typeof m.cwd === 'string' ? normPath(m.cwd) : '', typeof m.nodeId === 'string' ? m.nodeId : null);
     else if (m.type === 'menorah:repos-changed') {
       // A clone finished in the app: reload the list and show the new repository.
       gitLoadList(true).then(() => {
@@ -3113,21 +3152,24 @@ function exRenderReview(view) {
   const html = `<div class="rv-wrap">${tlHtml(all.length, pick)}<div class="rv-pane">${pane}</div></div>`;
   const prev = view.querySelector('.rv-pane .ex-body');
   if (prev && html === REV.html) return;
-  const sel = pick?.k || 'now', top = prev && view.dataset.tlsel === sel ? prev.scrollTop : 0, tlTop = view.querySelector('.tl-list')?.scrollTop || 0;
+  // Khung session: đổi tệp hay Changes/Content thì về đầu; cây tệp bên trái giữ chỗ cuộn.
+  const sel = (pick?.k || 'now') + (pick?.a ? `|${TS.sel}|${TS.mode}` : ''), top = prev && view.dataset.tlsel === sel ? prev.scrollTop : 0;
+  const tlTop = view.querySelector('.tl-list')?.scrollTop || 0, tsTop = view.querySelector('.ts-side')?.scrollTop || 0;
   REV.html = html;
   view.className = 'ex-main-v';
   view.style.cssText = 'display:flex;flex-direction:column;flex:1;min-height:0';
   view.innerHTML = html;
   view.dataset.tlsel = sel;
   view.querySelector('.rv-pane .ex-body').scrollTop = top;
-  const tl = view.querySelector('.tl-list');
+  const tl = view.querySelector('.tl-list'), side = view.querySelector('.ts-side');
   if (tl) tl.scrollTop = tlTop;
+  if (side) side.scrollTop = tsTop;
 }
 
 // ─── Dòng thời gian của Review: bây giờ → quá khứ ───────────────────────────
 // Mốc = một lượt agent có sửa tệp (câu hỏi, câu trả lời cuối, diff từng tệp — app cha đọc transcript,
 // timeline.js) hoặc một commit trên HEAD của worktree đang xem. Bấm một mốc xem tệp đổi lúc đó.
-const TL = { sel: 'now', turns: [], commits: [], key: '', at: 0, timer: 0, req: 0, reqKey: '', info: null, data: new Map(), more: false, flog: null, seen: new Set(), loaded: false, want: null };
+const TL = { sel: 'now', turns: [], sturns: [], commits: [], key: '', at: 0, timer: 0, req: 0, reqKey: '', info: null, data: new Map(), more: false, flog: null, seen: new Set(), loaded: false, want: null };
 const TL_DIFFS = 40;
 const tlPaint = () => { if (exActive()?.kind === 'review') exRenderMain(true); };
 // Agent thuộc worktree đang xem: worktree khớp dài nhất với thư mục của agent, như cột Agents.
@@ -3141,13 +3183,13 @@ async function tlLoad() {
   if (!gitSel || !gitD || !gkIde()) return;
   const key = EX.key;
   // want: mốc đặt sẵn trước khi đổi worktree (bấm agent ở worktree khác) — giữ lại thay vì về Now.
-  if (key !== TL.key) { Object.assign(TL, { key, sel: TL.want?.key === key ? TL.want.k : 'now', turns: [], commits: [], info: null, at: 0, more: false, flog: null, loaded: false, want: null }); TL.data.clear(); TL.seen.clear(); }
+  if (key !== TL.key) { Object.assign(TL, { key, sel: TL.want?.key === key ? TL.want.k : 'now', turns: [], sturns: [], commits: [], info: null, at: 0, more: false, flog: null, loaded: false, want: null }); TL.data.clear(); TL.seen.clear(); }
   const wait = TL.at + 3000 - Date.now();
   clearTimeout(TL.timer);
   if (wait > 0) { TL.timer = setTimeout(tlLoad, wait); return; }
   TL.at = Date.now();
   const nodes = MN.on ? tlNodes() : [];
-  if (nodes.length) { TL.reqKey = key; mnPost({ type: 'menorah:timeline-req', id: ++TL.req, nodes }); } else { TL.turns = []; TL.loaded = true; }
+  if (nodes.length) { TL.reqKey = key; mnPost({ type: 'menorah:timeline-req', id: ++TL.req, nodes }); } else { TL.turns = []; TL.sturns = []; TL.loaded = true; }
   try {
     const r = await api('/api/git/graph?' + exQ() + '&head=1&n=60');
     if (key === TL.key) TL.commits = r.commits || [];
@@ -3159,11 +3201,14 @@ async function tlLoad() {
 function tlTake(m) {
   if (m.id !== TL.req || TL.reqKey !== TL.key || !Array.isArray(m.turns)) return;
   const root = gkCurRoot();
-  TL.turns = m.turns.filter((t) => t && typeof t.id === 'string' && Array.isArray(t.files)).map((t) => ({
+  // sturns: mọi tệp lượt đó sửa (đường dẫn tuyệt đối, kể cả ngoài worktree — repo nối bằng symlink),
+  // cho khung session; turns: chỉ tệp trong worktree (đường dẫn tương đối), cho dòng thời gian.
+  TL.sturns = m.turns.filter((t) => t && typeof t.id === 'string' && Array.isArray(t.files)).map((t) => ({
     ...t, prompt: String(t.prompt || ''), reply: String(t.reply || ''),
-    files: t.files.filter((f) => typeof f?.path === 'string' && Array.isArray(f.hunks)).map((f) => ({ ...f, path: normPath(f.path) }))
-      .filter((f) => f.path !== root && gkUnder(f.path, root)).map((f) => ({ ...f, path: f.path.slice(root.length + 1) })),
+    files: t.files.filter((f) => typeof f?.path === 'string' && Array.isArray(f.hunks)).map((f) => ({ ...f, path: normPath(f.path) })).filter((f) => f.path !== root),
   })).filter((t) => t.files.length);
+  TL.turns = TL.sturns.map((t) => ({ ...t, files: t.files.filter((f) => gkUnder(f.path, root)).map((f) => ({ ...f, path: f.path.slice(root.length + 1) })) }))
+    .filter((t) => t.files.length);
   TL.loaded = true;
   tlPaint();
 }
@@ -3260,16 +3305,10 @@ function tlHtml(nWork, pick) {
     }
   }
   const seg = (k, l) => `<button data-tl="f:${k}" class="${f === k ? 'active' : ''}">${l}</button>`;
-  // Session của từng agent trong worktree này: bấm để xem mọi tệp nó đã sửa.
-  const nodes = MN.on ? new Set(tlNodes()) : new Set(), ags = MN.agents.filter((a) => nodes.has(a.nodeId));
-  const ses = ags.length ? `<div class="tl-ses"><span class="lb">Sessions</span>${ags.map((a) => {
-    const n = TL.turns.filter((t) => t.nodeId === a.nodeId).length;
-    return `<span class="chip tl-fc${ag === a.nodeId ? ' on' : ''}" data-tl="a:${esc(a.nodeId)}" title="${esc(`${a.title}\nEvery file this session changed in this worktree`)}">${tlMk(a.agent)}<span class="t">${esc(a.title)}</span>${n ? `<span class="n">${n}</span>` : ''}</span>`;
-  }).join('')}</div>` : '';
   const agT = ag && (MN.agents.find((a) => a.nodeId === ag)?.title || TL.turns.find((t) => t.nodeId === ag)?.title || 'Agent');
   const wt = roots.length > 1 ? `<select class="tl-wt" data-tlwt title="Worktree to review">${roots.map((w) => `<option value="${esc(w.wt)}"${w.wt === cur ? ' selected' : ''}>${esc(w.wt ? wtShort(w.wt) : 'main worktree')}</option>`).join('')}</select>` : '';
   return `<div class="rv-tl"><div class="tl-h">${ic('clock')}<span class="t">Timeline</span><span style="flex:1"></span><button class="tl-x" data-tl="hide" title="Hide the timeline">${ic('x')}</button></div>
-    <div class="tl-tools">${wt}<div class="seg sm">${seg('all', 'All')}${seg('agents', 'Agents')}${seg('commits', 'Commits')}</div>${ses}${fp
+    <div class="tl-tools">${wt}<div class="seg sm">${seg('all', 'All')}${seg('agents', 'Agents')}${seg('commits', 'Commits')}</div>${fp
       ? `<div class="tl-focus">Changed <b title="${esc(fp)}">${esc(fp.slice(fp.lastIndexOf('/') + 1))}</b><span style="flex:1"></span><button class="tl-x" data-tl="now" title="Stop highlighting">${ic('x')}</button></div>`
       : ag ? `<div class="tl-focus">Session <b class="sans" title="${esc(agT)}">${esc(agT)}</b><span style="flex:1"></span><button class="tl-x" data-tl="now" title="Stop highlighting">${ic('x')}</button></div>` : ''}</div>
     <div class="tl-list${fp || ag ? ' focus' : ''}">${rows}${!TL.turns.length && f !== 'commits' && MN.on ? '<div class="tl-empty">Agent turns that edit files in this worktree show up here.</div>' : ''}</div></div>`;
@@ -3305,40 +3344,166 @@ function tlTurnPane(t) {
 }
 // Session của một agent: mọi tệp nó đã sửa trong worktree này qua mọi lượt, mỗi tệp một thẻ;
 // trong thẻ, diff xếp theo từng lượt (cũ → mới) kèm câu đã hỏi, bấm để xem cả lượt đó.
-function tlSessionPane(id) {
-  const a = MN.agents.find((x) => x.nodeId === id), ts = TL.turns.filter((t) => t.nodeId === id).sort((x, y) => x.ts - y.ts);
-  const title = a?.title || ts[0]?.title || 'Agent', agent = a?.agent || ts[0]?.agent || '', work = new Set((gitD?.status.files || []).map((f) => f.path));
-  const files = new Map();
+// ─── Session của một agent (bấm agent ở cột Agents) ───
+// Cây các tệp session đã sửa bên trái — kể cả tệp ngoài worktree (repo nối bằng symlink, repo khác
+// trên trang), xếp thành nhóm theo repo chứa nó (server cho biết: abs-info). Bấm một tệp: bên phải
+// Changes = diff từng lượt (từ transcript), Content = tệp trên đĩa hiện giờ (abs-file).
+const TS = { node: '', sel: '', mode: 'diff', shut: new Set(), info: new Map(), asked: new Set(), data: new Map() };
+// Một tệp có thể được sửa qua hai đường dẫn (libs/shared/a.ts qua symlink, và đường dẫn thật): gộp theo
+// repo + đường dẫn trong repo khi server đã cho biết.
+const tsCanon = (p) => { const i = TS.info.get(p); return i?.repo ? `${i.repo}/${i.rel}` : p; };
+function tsFiles(id) {
+  const ts = TL.sturns.filter((t) => t.nodeId === id).sort((x, y) => x.ts - y.ts), files = new Map();
   for (const t of ts) for (const f of t.files) {
-    const g = files.get(f.path) || { path: f.path, st: f.st || 'M', add: 0, del: 0, last: 0, parts: [] };
+    const k = tsCanon(f.path), g = files.get(k) || { abs: f.path, st: f.st || 'M', add: 0, del: 0, last: 0, parts: [] };
     if (!g.parts.length) g.st = f.st || 'M';   // tệp mới tạo ở lượt đầu tiên chạm nó vẫn là A
     g.add += f.add | 0; g.del += f.del | 0; g.last = t.ts; g.parts.push({ t, f });
-    files.set(f.path, g);
+    files.set(k, g);
   }
-  const list = [...files.values()].sort((x, y) => y.last - x.last || x.path.localeCompare(y.path)), [A, D] = tlSum(list);
+  return { ts, list: [...files.values()].sort((x, y) => y.last - x.last || x.abs.localeCompare(y.abs)) };
+}
+// Nhóm: '' = worktree đang xem; đường dẫn repo = repo khác; '?' = chưa biết / không đọc được.
+function tsGroups(list) {
+  const root = gkCurRoot(), groups = new Map(), odd = [];
+  const add = (k, label, sub, rel, g) => {
+    if (!groups.has(k)) groups.set(k, { k, label, sub, items: [] });
+    groups.get(k).items.push({ rel, g });
+  };
+  const wt = (rel, g) => add('', gitList.find((x) => x.id === gitSel?.repo)?.label || 'This worktree', gitSel?.wt ? wtShort(gitSel.wt) : '', rel, g);
+  for (const g of list) {
+    const i = TS.info.get(g.abs), under = gkUnder(g.abs, root);
+    if (i?.repo && !i.inWt) add(i.repo, i.name, i.link ? `symlink · ${i.link}` : i.repo, i.rel, g);
+    else if (under) wt(g.abs.slice(root.length + 1), g);
+    else if (i?.inWt) wt(i.rel, g);
+    else odd.push(g);
+  }
+  if (odd.length) {
+    // Bỏ phần thư mục chung cho cây khỏi sâu.
+    let pre = exDir(odd[0].abs);
+    while (pre && !odd.every((g) => gkUnder(g.abs, pre) && g.abs !== pre)) pre = exDir(pre);
+    for (const g of odd) add('?', 'Outside the repository', pre || '/', pre ? g.abs.slice(pre.length + 1) : g.abs.replace(/^\//, ''), g);
+  }
+  return [...groups.values()].sort((a, b) => (a.k === '' ? -1 : b.k === '' ? 1 : a.k === '?' ? 1 : b.k === '?' ? -1 : exCmp(a.label, b.label)));
+}
+function tsTree(items) {
+  const top = { dirs: new Map(), files: [] };
+  for (const it of items) {
+    const seg = it.rel.split('/');
+    let n = top;
+    for (const x of seg.slice(0, -1)) { if (!n.dirs.has(x)) n.dirs.set(x, { dirs: new Map(), files: [] }); n = n.dirs.get(x); }
+    n.files.push({ name: seg[seg.length - 1], g: it.g });
+  }
+  return top;
+}
+const tsCount = (n) => n.files.length + [...n.dirs.values()].reduce((s, d) => s + tsCount(d), 0);
+function tsRows(n, gk, pre, depth) {
+  let out = '';
+  for (const [nm0, d0] of [...n.dirs].sort((a, b) => exCmp(a[0], b[0]))) {
+    let nm = nm0, d = d0;
+    while (d.dirs.size === 1 && !d.files.length) { const [[x, dd]] = d.dirs; nm += '/' + x; d = dd; }   // gộp chuỗi thư mục chỉ có một thư mục con
+    const k = `${gk}|${pre}${nm}`, shut = TS.shut.has(k);
+    out += `<div class="ex-it ts-d" data-ts="dir" data-k="${esc(k)}" style="padding-left:${6 + depth * 12}px" title="${esc(pre + nm)}">${ic('down', 'gk-tw' + (shut ? ' shut' : ''))}${ic('folder')}<span class="nm">${esc(nm)}</span><span class="n">${tsCount(d)}</span></div>`;
+    if (!shut) out += tsRows(d, gk, `${pre}${nm}/`, depth + 1);
+  }
+  for (const { name, g } of n.files.sort((a, b) => exCmp(a.name, b.name))) {
+    out += `<div class="ex-it ts-f ex-${esc(g.st)}${g.abs === TS.sel ? ' on' : ''}" data-ts="file" data-abs="${esc(g.abs)}" style="padding-left:${18 + depth * 12}px" title="${esc(`${g.abs}\nDouble-click to open it in a tab`)}">
+      ${ic('file')}<span class="nm">${esc(name)}</span>${tlAd(g.add, g.del)}<span class="mk">${esc(g.st)}</span></div>`;
+  }
+  return out;
+}
+// Hỏi server repo chứa các tệp ngoài worktree (một lần mỗi tệp).
+async function tsAsk(paths) {
+  const want = paths.filter((p) => !TS.asked.has(p));
+  if (!want.length || !gitSel) return;
+  if (TS.asked.size > 3000) { TS.asked.clear(); TS.info.clear(); }
+  want.forEach((p) => TS.asked.add(p));
+  const key = TL.key;
+  try {
+    const r = await api('/api/git/abs-info', { repo: gitSel.repo, wt: gitSel.wt || '', paths: want });
+    for (const [p, i] of Object.entries(r.info || {})) TS.info.set(p, i);
+  } catch { want.forEach((p) => TS.asked.delete(p)); return; }
+  if (key === TL.key) tlPaint();
+}
+// Nội dung tệp; đọc lại khi session có lượt mới chạm tệp (at = giờ lượt cuối).
+async function tsLoad(abs, at) {
+  const c = TS.data.get(abs);
+  if (c && (c.at === at || c.busy)) return;
+  TS.data.set(abs, { ...(c || {}), at, busy: true });
+  let r;
+  try { r = await api('/api/git/abs-file', { repo: gitSel.repo, wt: gitSel.wt || '', path: abs }); } catch (e) { r = { err: e.message }; }
+  TS.data.set(abs, { r, at });
+  if (TS.data.size > 60) TS.data.delete(TS.data.keys().next().value);
+  if (TS.sel === abs) tlPaint();
+}
+function tsContent(g) {
+  const c = TS.data.get(g.abs);
+  if (!c || c.at !== g.last) tsLoad(g.abs, g.last);
+  const r = c?.r;
+  if (!r) return '<div class="msg">Loading…</div>';
+  if (r.err) return `<div class="msg">${esc(r.err)}</div>`;
+  if (r.secret) return '<div class="msg secret">Secret file (.env, key, certificate…) — contents are not shown here.</div>';
+  if (r.missing) return '<div class="msg">This file is no longer on disk — deleted or moved.</div>';
+  if (r.outside) return '<div class="msg">This file is outside the repository and not reached through a symlink in it — its contents are not shown here.</div>';
+  if (r.binary) return `<div class="msg">Binary file · ${exKb(r.size)} — not shown.</div>`;
+  const n = r.text.split('\n').length - (r.text.endsWith('\n') ? 1 : 0);
+  return `<div class="ex-code"><pre class="ln">${Array.from({ length: Math.max(n, 1) }, (_, i) => i + 1).join('\n')}</pre><pre class="src">${exHl(r.text, g.abs)}</pre></div>`
+    + (r.cut ? `<div class="gk-diff-cut">File too large — showing the first 2 MB of ${exKb(r.size)}.</div>` : '');
+}
+function tsClick(b, e) {
+  const k = b.dataset.ts, root = gkCurRoot();
+  const relOf = (p) => { const i = TS.info.get(p); return gkUnder(p, root) && p !== root && !(i?.repo && !i.inWt) ? p.slice(root.length + 1) : ''; };
+  if (k === 'file') {
+    TS.sel = b.dataset.abs;
+    // Bấm đúp tệp trong worktree: mở hẳn ở một tab (trình soạn).
+    if (e.detail > 1 && relOf(TS.sel)) return exOpen({ id: 'f:' + relOf(TS.sel), kind: 'file', path: relOf(TS.sel) }, true);
+  } else if (k === 'dir' || k === 'grp' || k === 'sec') { const x = b.dataset.k; TS.shut.has(x) ? TS.shut.delete(x) : TS.shut.add(x); }
+  else if (k === 'mode') TS.mode = b.dataset.m === 'text' ? 'text' : 'diff';
+  else if (k === 'open') return relOf(TS.sel) && exOpen({ id: 'f:' + relOf(TS.sel), kind: 'file', path: relOf(TS.sel) }, true);
+  else if (k === 'reveal') return mnPost({ type: 'menorah:reveal', path: TS.sel });
+  else if (k === 'copy') return copy(TS.sel, 'Path copied');
+  tlPaint();
+}
+function tlSessionPane(id) {
+  const a = MN.agents.find((x) => x.nodeId === id), { ts, list } = tsFiles(id), root = gkCurRoot();
+  const title = a?.title || ts[0]?.title || 'Agent', agent = a?.agent || ts[0]?.agent || '', work = new Set((gitD?.status.files || []).map((f) => f.path));
+  if (TS.node !== id) { TS.node = id; TS.sel = ''; }
+  if (!list.some((g) => g.abs === TS.sel)) { const c = tsCanon(TS.sel); TS.sel = (list.find((g) => tsCanon(g.abs) === c) || list[0])?.abs || ''; }
+  // Hỏi cả tệp trong worktree: thư mục của nó có thể là symlink sang repo khác.
+  tsAsk(list.map((g) => g.abs));
+  const [A, D] = tlSum(list);
   const ST = { running: 'Running', idle: 'Waiting for input', stopped: 'Stopped' };
   const bar = `<div class="ex-crumb rv-bar tl-bar"><button data-tl="now" title="Back to the uncommitted changes">← Now</button>${tlMk(agent)}<span class="tl-nm" title="${esc(title)}">${esc(title)}</span>
     <span class="meta">${a ? `${esc(ST[a.status] || a.status)} · ` : ''}${tlN(ts.length, 'turn')} · ${tlFiles(list.length)} ${tlAd(A, D)}</span><span style="flex:1"></span>
     ${MN.on && a ? `<button data-tl="chat" data-node="${esc(id)}" title="Open this agent in the chat panel">Open chat</button>` : ''}</div>`;
   if (!ts.length) {
     const why = !a ? 'This agent is no longer on the canvas.'
-      : TL.loaded ? 'This session has not changed any files in this worktree yet.' : 'Loading the session…';
+      : TL.loaded ? 'This session has not changed any files yet.' : 'Loading the session…';
     return bar + `<div class="ex-body diff rv"><div class="ex-empty" style="height:100%">${why}</div></div>`;
   }
-  const turns = `<div class="tl-intent open tl-sturns"><div class="lb">Turns that changed files</div>${[...ts].reverse().map((t) => {
+  const groups = tsGroups(list), many = groups.length > 1 || groups[0]?.k !== '';
+  const tree = groups.map((gr) => {
+    const k = 'g|' + gr.k, shut = TS.shut.has(k);
+    return (many ? `<div class="ts-g" data-ts="grp" data-k="${esc(k)}" title="${esc(gr.sub || gr.label)}">${ic('down', 'gk-tw' + (shut ? ' shut' : ''))}<span class="nm">${esc(gr.label)}</span>${gr.sub ? `<span class="sub">${esc(gr.sub)}</span>` : ''}<span class="n">${gr.items.length}</span></div>` : '')
+      + (shut ? '' : tsRows(tsTree(gr.items), gr.k, '', many ? 1 : 0));
+  }).join('');
+  const tShut = TS.shut.has('sec|turns');
+  const turns = `<div class="ts-sec" data-ts="sec" data-k="sec|turns">${ic('down', 'gk-tw' + (tShut ? ' shut' : ''))}Turns · ${ts.length}</div>${tShut ? '' : [...ts].reverse().map((t) => {
     const [ta, td] = tlSum(t.files), q = t.prompt.trim().split('\n')[0] || (t.images ? '(image)' : '(no text)');
     return `<div class="tl-st" data-tl="t:${esc(t.id)}" title="${esc(`See everything this turn changed\n${tlClip(t.prompt, 500)}`)}"><span class="tm">${esc(tlDay(t.ts))} ${tlHm(t.ts)}</span>
-      <span class="q">${esc(tlClip(q, 200))}</span><span class="n">${tlFiles(t.files.length)}</span>${tlAd(ta, td)}${t.running ? '<span class="run">working…</span>' : ''}</div>`;
-  }).join('')}</div>`;
-  const by = tlByPath();
-  const cards = list.map((g) => {
-    const body = g.parts.map(({ t, f }) => (g.parts.length > 1 || ts.length > 1
-      ? `<div class="tl-sseg" data-tl="t:${esc(t.id)}" title="${esc(`See everything this turn changed\n${tlClip(t.prompt, 500)}`)}"><span class="tm">${esc(tlDay(t.ts))} ${tlHm(t.ts)}</span><span class="q">${esc(tlClip(t.prompt.trim().split('\n')[0] || '(no text)', 160))}</span>${tlAd(f.add | 0, f.del | 0)}</div>` : '')
-      + tlFileBody(f)).join('');
-    const chips = (work.has(g.path) ? '<span class="chip warn" title="This file still has uncommitted changes in the working tree">uncommitted</span>' : '') + tlChip(g.path, by, true);
-    return tlCard(`ts:${id}:${g.path}`, g.path, g.st, chips, tlAd(g.add, g.del), body, 'data-tlfile');
-  }).join('');
-  return bar + `<div class="ex-body diff rv">${turns}${cards}</div>`;
+      <span class="q">${esc(tlClip(q, 200))}</span>${tlAd(ta, td)}${t.running ? '<span class="run">working…</span>' : ''}</div>`;
+  }).join('')}`;
+  const side = `<div class="ts-side"><div class="ts-sec">Files · ${list.length}</div>${tree}${turns}</div>`;
+  const g = list.find((x) => x.abs === TS.sel);
+  const info = TS.info.get(g.abs), inWt = gkUnder(g.abs, root) && !(info?.repo && !info.inWt), rel = inWt ? g.abs.slice(root.length + 1) : '';
+  const shown = inWt ? rel : info?.repo ? `${info.name}/${info.rel}` : g.abs, i = shown.lastIndexOf('/');
+  const seg = (m, l, t) => `<button data-ts="mode" data-m="${m}" class="${TS.mode === m ? 'active' : ''}" title="${t}">${l}</button>`;
+  const head = `<div class="ts-vh"><span class="st ${esc(g.st)}">${esc(g.st)}</span><span class="p" title="${esc(g.abs)}">${i >= 0 ? `<span class="d">${esc(shown.slice(0, i + 1))}</span>` : ''}${esc(shown.slice(i + 1))}</span>
+    ${inWt && work.has(rel) ? '<span class="chip warn" title="This file still has uncommitted changes in the working tree">uncommitted</span>' : ''}${info?.link ? `<span class="chip" title="Reached through the symlink ${esc(info.link)} in this worktree">symlink</span>` : ''}${tlAd(g.add, g.del)}
+    <span style="flex:1"></span><div class="seg sm">${seg('diff', 'Changes', 'What this session changed in the file, turn by turn')}${seg('text', 'Content', 'The file as it is on disk now')}</div>
+    ${inWt ? '<button data-ts="open" title="Open the file in a tab">Open</button>' : ''}${MN.on ? '<button data-ts="reveal" title="Show the file in Finder / File Explorer">Reveal</button>' : ''}<button data-ts="copy" title="Copy the full path">Copy path</button></div>`;
+  const text = TS.mode === 'text', body = text ? tsContent(g) : g.parts.map(({ t, f }) =>
+    `<div class="ts-part"><div class="tl-sseg" data-tl="t:${esc(t.id)}" title="${esc(`See everything this turn changed\n${tlClip(t.prompt, 500)}`)}"><span class="tm">${esc(tlDay(t.ts))} ${tlHm(t.ts)}</span><span class="q">${esc(tlClip(t.prompt.trim().split('\n')[0] || '(no text)', 160))}</span>${tlAd(f.add | 0, f.del | 0)}</div>${tlFileBody(f)}</div>`).join('');
+  return bar + `<div class="ts-wrap">${side}<div class="ts-view">${head}<div class="ex-body ${text ? 'ts-text' : 'diff rv'}">${body}</div></div></div>`;
 }
 function tlCommitPane(c) {
   const inf = TL.info?.at === c.h ? TL.info : null, files = inf?.files || [], by = tlByPath();
@@ -3758,6 +3923,8 @@ $('gkEx').addEventListener('click', (e) => {
   if (e.target.closest('#exScm, #exAg, .ed-host')) return;   // cột WIP và Agents có trình xử lý riêng
   const sd = e.target.closest('[data-iside]');
   if (sd) return exSide(sd.dataset.iside);
+  const sb = e.target.closest('[data-ts]');
+  if (sb) return tsClick(sb, e);
   const tb = e.target.closest('[data-tl]');
   if (tb) return tlClick(tb);
   const rs = e.target.closest('[data-rvscope]');

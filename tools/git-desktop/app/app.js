@@ -836,9 +836,10 @@ const app = {
 
   // Mở diff WIP của một tệp (đường dẫn tuyệt đối) ở chế độ IDE của tab Project — từ khung tệp đã
   // sửa của Chat; nodeId: agent đã sửa nó, mở luôn ở khung Chat cạnh đó. path = null: tab Review
-  // (mọi thay đổi) của worktree chứa cwd. follow: khung Chat của IDE tự gửi khi agent vừa sửa tệp — không đổi màn hình.
+  // ở session của agent nodeId (mọi tệp nó đã sửa, kể cả ở repo nối bằng symlink) — không có nodeId
+  // thì mọi thay đổi của worktree chứa cwd. follow: khung Chat của IDE tự gửi khi agent vừa sửa tệp — không đổi màn hình.
   reviewFile(path, { follow = false, nodeId = null, cwd = '' } = {}) {
-    const msg = path ? { type: 'menorah:open-diff', path, follow } : { type: 'menorah:open-review', cwd };
+    const msg = path ? { type: 'menorah:open-diff', path, follow, nodeId, cwd } : { type: 'menorah:open-review', cwd, nodeId };
     if (follow) return this.postGit(msg);
     this.setView('git');
     if (nodeId && AgentDock.a?.nodeId !== nodeId) AgentDock.open(nodeId, { focus: false });

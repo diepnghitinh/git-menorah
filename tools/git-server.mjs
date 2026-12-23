@@ -571,6 +571,93 @@ async function gitFile(body) {
 }
 const sha = (buf) => createHash('sha256').update(buf).digest('hex');
 
+// ─── Tệp một session agent đã sửa, theo đường dẫn tuyệt đối ───
+// Agent hay sửa cả tệp ở repo khác mà worktree nối tới bằng symlink (libs/shared → ~/src/shared).
+// Chỉ đọc được tệp nằm trong worktree, trong một repo đã có trên trang, hoặc trong một repo là đích
+// của symlink nằm trong worktree. Tệp bí mật và .git bị chặn như gitFile.
+const underDir = (p, r) => p === r || p.startsWith(r + sep);
+const LINKS = new Map();   // thư mục thật của worktree → { at, links: Map(đích thật → đường dẫn symlink tương đối) }
+async function linksIn(root) {
+  const c = LINKS.get(root);
+  if (c && Date.now() - c.at < 30000) return c.links;
+  const links = new Map(), queue = [[root, 0]];
+  let visited = 0;
+  while (queue.length && visited < 3000) {
+    const [d, depth] = queue.shift();
+    visited++;
+    let ents = [];
+    try { ents = await readdir(d, { withFileTypes: true }); } catch { continue; }
+    for (const e of ents) {
+      if (e.name === '.git' || e.name === 'node_modules') continue;
+      const p = join(d, e.name);
+      if (e.isSymbolicLink()) {
+        const t = await realpath(p).catch(() => null);
+        if (t && !underDir(t, root) && (await stat(t).catch(() => null))?.isDirectory()) links.set(t, p.slice(root.length + 1));
+      } else if (e.isDirectory() && depth < 4 && !e.name.startsWith('.') && !SCAN_SKIP.has(e.name)) queue.push([p, depth + 1]);
+    }
+  }
+  LINKS.set(root, { at: Date.now(), links });
+  if (LINKS.size > 30) LINKS.delete(LINKS.keys().next().value);
+  return links;
+}
+// Repo chứa một thư mục: đi ngược lên tìm `.git` (thư mục hoặc tệp — worktree, submodule).
+function repoOf(dir) {
+  for (let d = dir, i = 0; i < 40; i++) {
+    if (existsSync(join(d, '.git'))) return d;
+    const up = dirname(d);
+    if (up === d) return null;
+    d = up;
+  }
+  return null;
+}
+// Đường dẫn thật của một tệp; tệp đã xoá thì lấy thư mục cha thật + tên.
+async function realOf(p) {
+  const r = await realpath(p).catch(() => null);
+  if (r) return r;
+  const d = await realpath(dirname(p)).catch(() => null);
+  return d && join(d, basename(p));
+}
+async function absCheck(body, p) {
+  if (typeof p !== 'string' || !isAbsolute(p) || p.includes('\0')) return { err: 'Invalid path.' };
+  const abs = resolve(p), { dir } = await gitTarget(body), root = await realpath(dir);
+  const real = await realOf(abs);
+  if (!real) return { abs, missing: true };
+  if ([abs, real].some((x) => x.split(sep).includes('.git') || isSecret(x.split(sep).join('/')))) return { abs, real, secret: true };
+  if (underDir(real, root)) return { abs, real, root, repo: root, inWt: true };
+  const links = await linksIn(root);
+  const lnk = [...links.keys()].filter((t) => underDir(real, t)).sort((a, b) => b.length - a.length)[0];
+  const repo = repoOf(dirname(real));
+  const known = !lnk && repo && (await gitRepos()).some((r) => r.real && underDir(real, r.real));
+  // Qua symlink trong worktree: chỉ khi đích là (một phần của) một repo git — "repo symlink".
+  if ((lnk || underDir(abs, dir) || underDir(abs, root)) && repo) return { abs, real, root, repo, link: lnk ? links.get(lnk) : null };
+  if (known) return { abs, real, root, repo, link: null };
+  return { abs, real, outside: true };
+}
+async function gitAbsInfo(body) {
+  const paths = (Array.isArray(body.paths) ? body.paths : []).filter((x) => typeof x === 'string').slice(0, 400), out = {};
+  for (const p of paths) {
+    const c = await absCheck(body, p).catch((e) => ({ err: e.message }));
+    out[p] = c.repo ? { repo: c.repo, name: basename(c.repo), link: c.link || null, inWt: !!c.inWt, rel: c.real.slice(c.repo.length + 1) } : { outside: !!c.outside, secret: !!c.secret, missing: !!c.missing };
+  }
+  return { info: out };
+}
+async function gitAbsFile(body) {
+  const p = String(body.path || ''), c = await absCheck(body, p);
+  if (c.err) throw new Error(c.err);
+  if (c.secret) return { path: p, secret: true };
+  if (c.missing) return { path: p, missing: true };
+  if (c.outside) return { path: p, outside: true };
+  const st = await stat(c.real).catch(() => null);
+  if (!st?.isFile()) return { path: p, missing: true };
+  const fh = await open(c.real, 'r');
+  try {
+    const buf = Buffer.alloc(Math.min(st.size, FILE_MAX));
+    await fh.read(buf, 0, buf.length, 0);
+    if (buf.subarray(0, 8000).includes(0)) return { path: p, size: st.size, binary: true };
+    return { path: p, size: st.size, text: buf.toString('utf8'), cut: st.size > FILE_MAX, real: c.real };
+  } finally { await fh.close(); }
+}
+
 // Lưu một tệp đang có từ trình soạn của IDE. base = hash lúc đọc: tệp trên đĩa đã đổi từ đó (agent vừa
 // sửa) thì không ghi, trả conflict cùng nội dung mới — trừ khi force. Chỉ tệp văn bản thường trong
 // worktree; tệp bí mật, .git, symlink ra ngoài, clone phụ (readOnly) bị chặn như khi đọc.
@@ -2020,6 +2107,8 @@ export async function gitRoute(req, res, url) {
   if (post && p === '/api/git/identity') return out(await gitSetIdentity(await readBody(req)));
   if (post && p === '/api/git/suggest-message') return out(await gitSuggestMessage(await readBody(req)));
   if (post && p === '/api/git/extra') return out(await gitAddExtra(await readBody(req)));
+  if (post && p === '/api/git/abs-info') return out(await gitAbsInfo(await readBody(req)));
+  if (post && p === '/api/git/abs-file') return out(await gitAbsFile(await readBody(req)));
   if (post && p === '/api/git/groups/scan') return out(await gitGroupScan(await readBody(req)));
   if (post && p === '/api/git/groups') return out(await gitGroupOp(await readBody(req)));
   if (get && p === '/api/git/accounts') return out(await accountsView());
