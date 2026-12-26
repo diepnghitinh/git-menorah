@@ -22,6 +22,7 @@
   <button type="button" class="sel" id="filter" aria-haspopup="menu">Filter</button>
   <button type="button" class="sel" id="follow" aria-pressed="false" title="Scroll to the file the agent has just edited" hidden>Follow</button>
   <button type="button" class="ghost" id="refresh" title="Read the changes again">Refresh</button>
+  <button type="button" class="ghost" id="ai" title="Ask Claude to read these changes and suggest design patterns and refactorings (A)">AI review</button>
   <span class="sp"></span>
   <span class="muted" id="viewed-text" aria-live="polite"></span>
   <span class="prog" aria-hidden="true"><i id="prog"></i></span>
@@ -43,6 +44,7 @@
   </nav>
   <main id="diff" tabindex="-1" aria-label="Changes">
     <section class="card" id="summary" aria-label="Summary"></section>
+    <section class="card" id="ai-card" aria-label="AI review" hidden></section>
     <div id="empty" hidden></div>
   </main>
 </div>

@@ -45,6 +45,28 @@ body.focus #files { display:none; }
 .sum dd.clamp2 > .tx, .sum dd.clamp6 > .tx { display:-webkit-box; -webkit-box-orient:vertical; overflow:hidden; white-space:pre-wrap; }
 .sum dd.clamp2 > .tx { -webkit-line-clamp:2; } .sum dd.clamp6 > .tx { -webkit-line-clamp:6; }
 .sum dd.open > .tx { display:block; white-space:pre-wrap; }
+/* AI review card: overview, what is done well, one block per suggestion */
+.aih { display:flex; align-items:center; gap:8px; padding:9px 14px; border-bottom:1px solid var(--line); font-size:12.5px; }
+.aih .sp { flex:1; }
+.aih button { height:24px; }
+.aib { padding:8px 14px; font-size:12.5px; }
+.aib.aiov { margin:0; padding-top:10px; white-space:pre-wrap; overflow-wrap:anywhere; }
+.aib.err { color:var(--danger); }
+.aib.note { background:var(--warn-soft); color:var(--warn); }
+.ail { padding:8px 14px 2px; font-size:11px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; color:var(--faint); }
+ul.good { margin:0; padding:2px 14px 6px 30px; font-size:12.5px; } ul.good li { margin:2px 0; }
+.sg { margin:4px 12px 8px; border:1px solid var(--line); border-radius:9px; padding:8px 10px; display:flex; flex-direction:column; gap:6px; }
+.sg.high { border-color:var(--warn); }
+.sgh { display:flex; align-items:center; gap:6px; flex-wrap:wrap; font-size:12.5px; }
+.sgh b { overflow-wrap:anywhere; }
+.sgh .sp { flex:1; }
+.sgf { display:flex; gap:4px 10px; flex-wrap:wrap; }
+.sgf button { font-family:var(--mono); font-size:11.5px; overflow-wrap:anywhere; text-align:left; }
+.sgw { margin:0; font-size:12.5px; white-space:pre-wrap; overflow-wrap:anywhere; }
+.sgl { font-size:11px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; color:var(--faint); }
+.sg .pre { font-size:11.5px; max-height:360px; overflow:auto; }
+.sga { display:flex; gap:12px; }
+.aift { padding:4px 14px 10px; color:var(--faint); font-size:11.5px; }
 .fb { border-top:1px solid var(--line); padding:10px 14px; display:flex; flex-direction:column; gap:6px; }
 .fb h4 { margin:0; font-size:12.5px; }
 .fb .it { display:grid; grid-template-columns:auto 1fr auto; gap:4px 8px; align-items:baseline; padding:5px 8px; border:1px solid var(--line); border-radius:8px; }

@@ -8,6 +8,13 @@ Newest release first.
 ------------------
 
 New
+- AI review in an agent's Review tab. The AI review button in the toolbar
+  (or the key A) has Claude read the changes of the current scope and
+  suggest design patterns and refactorings that make the code easier to
+  maintain and extend: each with why, how, a code sketch and the files it
+  touches. Ask agent sends one suggestion to the agent as a task; Hide and
+  Close keep the card out of the way. The answer stays per scope and is
+  marked when the changes move on. Secret files are named, never read.
 - Agents view (⌘1), the new home of the app. The sidebar lists every agent
   under Needs you, Working, Idle and Done, each with one plain state: Setting
   up, Working, Needs input, Needs review, Ready to merge, Merged, Stopped or

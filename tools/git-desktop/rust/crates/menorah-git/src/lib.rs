@@ -6,6 +6,7 @@
 //! `X-Dev-Runner`, lệnh ghi đi qua dry run → xác nhận → `expect`, mỗi repo một lệnh ghi một lúc.
 
 mod accounts;
+mod advise;
 mod agent;
 mod api;
 mod checkpoint;

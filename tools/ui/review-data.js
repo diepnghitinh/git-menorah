@@ -30,6 +30,23 @@ export function normChanges(res) {
   return out;
 }
 
+// POST /api/git/review-advise (advise.rs) → { overview, good[], suggestions[], files, omitted[], secret[], cut, model }.
+// Every field is typed here, so the page can render the answer without checks.
+const strs = (v, n = 50) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x).slice(0, n) : []);
+export function normAdvise(r) {
+  const o = r && typeof r === 'object' ? r : {};
+  const s = (v) => (typeof v === 'string' ? v : '');
+  return {
+    overview: s(o.overview),
+    good: strs(o.good, 3),
+    suggestions: (Array.isArray(o.suggestions) ? o.suggestions : []).filter((x) => x && typeof x === 'object' && typeof x.title === 'string' && x.title).slice(0, 6).map((x) => ({
+      title: x.title, kind: s(x.kind), pattern: s(x.pattern), impact: ['high', 'medium', 'low'].includes(x.impact) ? x.impact : 'medium',
+      effort: ['small', 'medium', 'large'].includes(x.effort) ? x.effort : 'medium', files: strs(x.files, 12), why: s(x.why), how: s(x.how), example: s(x.example),
+    })),
+    files: num(o.files), omitted: strs(o.omitted, 5000), secret: strs(o.secret, 5000), cut: !!o.cut, model: s(o.model),
+  };
+}
+
 export const emptyReview = () => ({ version: 1, agentId: null, base: null, checkpoints: [], round: 1, reviewedCheckpoint: null, viewed: {}, comments: [], general: '', verdict: null, merged: null });
 
 // GET /api/git/review → the record with every field present and of the right type.

@@ -307,9 +307,10 @@ const Agents = {
     t.scopeBtn = b('ghost.ag-scope', 'scope', 'Which changes to show', t.scope, icon('chev'));
     t.filter = b('ghost', 'filter', 'Filter the files', t.filterN, icon('chev'));
     t.follow = b('ghost', 'follow', 'Scroll to the file the agent has just edited', 'Follow');
+    t.ai = b('ghost.opt', 'ai', 'Ask Claude to read these changes and suggest design patterns and refactorings (A)', 'AI review');
     t.count = h('span.ag-viewed', t.viewed, t.viewedW, h('span.use-bar', t.prog));
     return this.toolsEl = h('div.ag-tools.no-drag', { role: 'toolbar', 'aria-label': 'Review', hidden: true },
-      t.count, t.scopeBtn, h('span.ag-seg', { role: 'group', 'aria-label': 'Diff layout' }, t.unified, t.split), t.filter, t.follow,
+      t.count, t.scopeBtn, h('span.ag-seg', { role: 'group', 'aria-label': 'Diff layout' }, t.unified, t.split), t.filter, t.follow, t.ai,
       b('ghost.sq.opt', 'refresh', 'Read the changes again', icon('restart')),
       b('ghost.sq.opt', 'keys', 'Keyboard shortcuts (?) · J / K file · V viewed · C comment', '?'));
   },
@@ -324,6 +325,10 @@ const Agents = {
     t.scopeBtn.title = `Which changes to show: ${t.scope.textContent}`;
     on(t.unified, !m.split); on(t.split, !!m.split); on(t.follow, !!m.follow);
     t.filterN.textContent = n ? `Filter · ${n}` : 'Filter';
+    // The page says where its AI review stands: running (button waits), shown (lit), or none.
+    t.ai.textContent = m.ai === 'busy' ? 'Reviewing…' : 'AI review';
+    t.ai.disabled = m.ai === 'busy';
+    t.ai.classList.toggle('on', m.ai === 'done');
     t.filter.classList.toggle('on', n > 0);
     t.count.hidden = !files;
     t.count.title = `${viewed} of ${files} files viewed`;

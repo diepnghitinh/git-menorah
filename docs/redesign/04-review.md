@@ -197,6 +197,23 @@ Trước khi merge:
 
 Từ chối toàn bộ: ⋯ → **Discard agent…** ([03](03-tao-agent-va-worktree.md) mục 6).
 
+## 8b. AI review
+
+Nút **AI review** trên thanh công cụ (phím `A`) gửi diff của scope hiện tại cho Claude
+(`POST /api/git/review-advise`, `advise.rs`). Thẻ kết quả đứng ngay dưới thẻ Summary:
+
+- Tổng quan ngắn, tối đa 3 điểm "Done well", tối đa 6 gợi ý. Mỗi gợi ý: impact (high/medium/low),
+  tiêu đề, pattern, loại (design pattern / refactoring / maintainability / extensibility / smell /
+  testing), effort, danh sách file (bấm để nhảy tới file), lý do; **How** mở các bước và đoạn code mẫu.
+- **Ask agent** gửi gợi ý cho agent qua hộp thoại xem trước, giống Send back nhưng không ghi vào
+  vòng review. **Copy** sao chép cùng văn bản đó. **Hide** ẩn một gợi ý; **Close** ẩn cả thẻ.
+- Kết quả giữ theo cặp mark (from|to). Đổi scope rồi quay lại vẫn còn; khi working tree đã đổi,
+  thẻ hiện dòng "The changes moved on since this review" và nút **Review again**.
+- File bí mật chỉ được nêu tên; file nhị phân, generated, submodule bị bỏ qua. Vượt giới hạn kích
+  thước thì toast nói Claude đọc được bao nhiêu file và footer liệt kê các file bị bỏ.
+- Thanh công cụ của app (`bar=app`) nhận `ai: 'busy' | 'done' | ''` trong `menorah:bar` để hiện
+  "Reviewing…" hoặc sáng nút.
+
 ## 9. Bàn phím
 
 | Phím | Tác dụng |

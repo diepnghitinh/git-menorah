@@ -22,14 +22,14 @@ description: why the change was needed and what it does, plain prose wrapped nea
 Describe only what the diff supports. When the author's draft is given, keep its intent and wording where the diff agrees with it.";
 
 /// Một lần gọi `claude -p` trả JSON theo schema.
-struct Ask<'a> {
-    model: String,
-    schema: &'a str,
-    prompt: &'a str,
-    secs: u64,
+pub(crate) struct Ask<'a> {
+    pub model: String,
+    pub schema: &'a str,
+    pub prompt: &'a str,
+    pub secs: u64,
 }
 
-fn env_nonempty(k: &str) -> Option<String> {
+pub(crate) fn env_nonempty(k: &str) -> Option<String> {
     std::env::var(k).ok().filter(|s| !s.is_empty())
 }
 
@@ -43,7 +43,7 @@ fn claude_bin(ctx: &Ctx) -> String {
         .unwrap_or_else(|| "claude".into())
 }
 
-async fn claude_print(ctx: &Ctx, ask: Ask<'_>, input: String) -> Result<Value, String> {
+pub(crate) async fn claude_print(ctx: &Ctx, ask: Ask<'_>, input: String) -> Result<Value, String> {
     let mut cmd = tokio::process::Command::new(claude_bin(ctx));
     cmd.args(["-p", "--safe-mode", "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--model", &ask.model, "--output-format", "json", "--json-schema", ask.schema, "--system-prompt", ask.prompt])
         .current_dir(std::env::temp_dir());

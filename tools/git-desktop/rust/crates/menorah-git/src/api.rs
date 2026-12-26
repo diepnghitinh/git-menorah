@@ -9,6 +9,7 @@
 //!   GET  /api/git/review?repo&wt           POST /api/git/review               → review.rs
 //!   GET  /api/git/review/list?repo         POST /api/git/review/summary       → review.rs
 //!   GET  /api/git/mergeable?repo&wt[&into]                                    → review.rs
+//!   POST /api/git/review-advise                                                → advise.rs
 //!   POST /api/git/run với op agent-wt | archive-agent | restore-agent (agent.rs), discard-hunk (marks.rs),
 //!        ship + into (plan.rs)
 
@@ -23,10 +24,10 @@ const GET_ROUTES: [&str; 20] = [
     // phần thêm
     "settings", "changes", "review", "review/list", "mergeable", "version",
 ];
-const POST_ROUTES: [&str; 17] = [
+const POST_ROUTES: [&str; 18] = [
     "run", "save", "identity", "suggest-message", "pick-repo", "extra", "abs-info", "abs-file", "groups/scan", "groups", "accounts", "clone", "pick",
     // phần thêm
-    "settings", "checkpoint", "review", "review/summary",
+    "settings", "checkpoint", "review", "review/summary", "review-advise",
 ];
 
 fn route_of(path: &str) -> Option<&str> {
@@ -187,6 +188,7 @@ pub(crate) async fn handle(ctx: &Arc<Ctx>, method: &str, target: &str, body: Opt
         "checkpoint" => crate::checkpoint::checkpoint_post(c, &body).await,
         "review" => crate::review::review_post(c, &body).await,
         "review/summary" => crate::review::review_summary(c, &body).await,
+        "review-advise" => crate::advise::review_advise(c, &body).await,
         _ => Err(no_route()),
     }
 }

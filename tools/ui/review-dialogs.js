@@ -53,6 +53,16 @@ function previewMessage(x, { title, text, hint, record, onSent }) {
   return d;
 }
 
+// AI review: one suggestion goes to the agent as a task. Nothing is recorded in the review — it is a
+// request to the agent, not a round of feedback on its work.
+export function openAskApply(x, text) {
+  return previewMessage(x, {
+    title: 'Ask the agent to apply this',
+    text,
+    hint: 'The suggestion goes to the agent as a message. It decides how to apply it; the result comes back here as new changes to review.',
+  });
+}
+
 // Send back: the drafts and the general feedback become one message; the round is recorded.
 // The message is numbered with the round it opens ("round 2" after the first review); the comments keep
 // the round they were written in (04-review.md, "Send back").
@@ -355,7 +365,7 @@ export async function openEditor(x, path, line = 0) {
 export const KEYS = [
   ['J / K', 'Next / previous file'], ['N / P', 'Next / previous hunk'], ['V', 'Mark viewed and go to the next file'],
   ['C', 'Comment on the selected hunk'], ['E', 'Edit the file at the selected hunk'], ['X', 'Fold or unfold the file'],
-  ['S', 'Unified / Split'], ['W', 'HTML file: Code / Web'], ['Z', 'HTML file: full size'], ['F', 'Focus review (hide the file list)'], ['/', 'Filter files'],
+  ['S', 'Unified / Split'], ['A', 'AI review: design patterns and refactorings for this scope'], ['W', 'HTML file: Code / Web'], ['Z', 'HTML file: full size'], ['F', 'Focus review (hide the file list)'], ['/', 'Filter files'],
   ['⌘↵', 'Send back'], ['⇧⌘↵', 'Approve & merge'], ['?', 'This sheet'],
 ];
 export function openKeys() {

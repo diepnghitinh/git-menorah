@@ -14,16 +14,16 @@ import { langOf } from './hl.js';
 import { treeRows } from './tree.js';
 import { openDialog, openMenu, bindKeys, dialogOpen } from './dialog.js';
 import { api, qs, createGit, notRun } from './git-client.js';
-import { normChanges, normReview, emptyReview, viewedKey, isViewed, isStale, newCommentId, scopes, defaultScope, branchCommits, gitFlags, relTo, pickRepo, pickWorktree } from './review-data.js';
+import { normChanges, normAdvise, normReview, emptyReview, viewedKey, isViewed, isStale, newCommentId, scopes, defaultScope, branchCommits, gitFlags, relTo, pickRepo, pickWorktree } from './review-data.js';
 import { createShell } from './shell.js';
-import { openSendBack, openAskResolve, openApprove, openEditor, openKeys } from './review-dialogs.js';
+import { openSendBack, openAskResolve, openApprove, openEditor, openKeys, openAskApply } from './review-dialogs.js';
 
 const Q = new URLSearchParams(location.search);
 const str = (v) => (typeof v === 'string' ? v : '');
 const el = {
   bar: $('bar'), scope: $('scope'), mode: $('mode'), filter: $('filter'), follow: $('follow'), refresh: $('refresh'), keys: $('keys'),
   vt: $('viewed-text'), prog: $('prog'), banner: $('banner'), q: $('q'), tree: $('tree'), gen: $('gen'),
-  send: $('send'), approve: $('approve'), diff: $('diff'), sum: $('summary'), empty: $('empty'),
+  send: $('send'), approve: $('approve'), diff: $('diff'), sum: $('summary'), empty: $('empty'), ai: $('ai'), aiCard: $('ai-card'),
 };
 
 const PREF = 'gitmenorah-review';
@@ -43,6 +43,7 @@ const S = {
   since: null, sinceCache: new Map(), fate: new Map(), baseMoved: 0, conflicts: null,
   marks: { from: '', to: '' }, truncated: false, skipped: [], gone: false,
   pending: '', unsent: null,   // message handed to the shell and not confirmed yet · message the shell could not deliver
+  ai: new Map(), aiLast: null,  // AI review per pair of marks (see aiKey) · the latest answer of the current scope, shown while the tree moves on
 };
 const keep = () => { try { localStorage.setItem(PREF, JSON.stringify({ split: S.split, flat: S.flat, follow: S.follow })); } catch { /* storage blocked */ } };
 const T = () => ({ repo: S.repo, wt: S.wt });
@@ -424,6 +425,7 @@ function fatal(title, text, retry) {
   clear(el.tree);
   clear(el.banner);
   el.sum.hidden = true;
+  el.aiCard.hidden = true;
   el.empty.hidden = false;
   clear(el.empty);
   add(el.empty, [h('b', null, title), text ? h('span', null, text) : null, retry ? h('button', { type: 'button', on: { click: () => retry() } }, 'Try again') : null]);
@@ -440,6 +442,7 @@ function render() {
   renderTree();
   renderCards();
   renderSummary();
+  renderAi();
   renderBanner();
   renderEmpty();
   postState();
@@ -473,7 +476,7 @@ let barSig = '';
 function postBar(n) {
   if (!barOut) return;
   const q = S.filter;
-  const m = { agentId: agentId(), scope: S.scope?.label || '', split: S.split, filter: +q.unviewed + +q.comments + +q.changed + (q.flag ? 1 : 0), follow: S.follow, files: n.files, viewed: n.viewed };
+  const m = { agentId: agentId(), scope: S.scope?.label || '', split: S.split, filter: +q.unviewed + +q.comments + +q.changed + (q.flag ? 1 : 0), follow: S.follow, files: n.files, viewed: n.viewed, ai: aiState() };
   const sig = JSON.stringify(m);
   if (sig !== barSig) { barSig = sig; shell.send('bar', m); }
 }
@@ -1081,6 +1084,114 @@ function renderSummary() {
   add(el.sum, [dl, feedbackBlock()]);
 }
 
+// ── AI review ───────────────────────────────────────────────────────────────────────────────────
+// Claude reads the diff of the current scope (advise.rs) and names the techniques that would make the
+// code easier to maintain and extend: design patterns, refactorings, principles, testing seams. The
+// answer is kept per pair of marks, so it stays while you switch scopes and is told apart from a
+// working tree that moved on. Nothing here changes a file: "Ask agent" sends the suggestion to the
+// agent through the shell, like Send back.
+const AI_KIND = { 'design-pattern': 'Design pattern', refactor: 'Refactoring', maintainability: 'Maintainability', extensibility: 'Extensibility', smell: 'Code smell', testing: 'Testing' };
+const aiKey = () => `${S.repo}|${S.wt}|${S.marks.from}|${S.marks.to}`;
+// → { e, stale } · the answer for exactly these marks, or the last one of this scope (stale) · null
+function aiEntry() {
+  if (!S.ready || !S.scope) return null;
+  const e = S.ai.get(aiKey());
+  if (e) return { e, stale: false };
+  const l = S.aiLast;
+  return l && l.scopeId === S.scope.id && l.repo === S.repo && l.wt === S.wt && l.e.state === 'done' ? { e: l.e, stale: true } : null;
+}
+const aiState = () => { const x = aiEntry(); return !x ? '' : x.e.state === 'busy' ? 'busy' : x.e.state === 'done' ? 'done' : ''; };
+
+async function aiReview() {
+  if (!S.ready || !S.scope) return;
+  if (!S.files.length) return toast('No changes to review in this scope.');
+  const key = aiKey(), cur = S.ai.get(key);
+  if (cur?.state === 'busy') return toast('Claude is still reading this change.');
+  const e = { state: 'busy', res: null, err: '', hidden: new Set(), open: new Set(), scope: S.scope.label, files: S.files.length };
+  S.ai.set(key, e);
+  for (const k of S.ai.keys()) { if (S.ai.size <= 12) break; if (S.ai.get(k).state !== 'busy') S.ai.delete(k); }
+  renderAi();
+  renderProgress();
+  try {
+    e.res = normAdvise(await api('/api/git/review-advise', { ...T(), from: S.scope.from, to: S.scope.to, note: S.agent?.prompt || '' }));
+    e.state = 'done';
+    S.aiLast = { scopeId: S.scope.id, repo: S.repo, wt: S.wt, e };
+    const r = e.res;
+    if (r.omitted.length) toast(`The change was large — Claude read ${r.files} of ${r.files + r.omitted.length} files.`);
+    else if (r.cut) toast('The diff was long — Claude only read the first part.');
+  } catch (err) {
+    e.state = 'error';
+    e.err = err.message;
+  }
+  renderAi();
+  renderProgress();
+  if (!el.aiCard.hidden && S.ai.get(aiKey()) === e) el.aiCard.scrollIntoView({ block: 'start' });
+}
+
+// The suggestion as a task for the agent (and as the text of Copy).
+function aiText(sg) {
+  const L = [`Apply this design suggestion from code review: ${sg.title}`];
+  const kind = AI_KIND[sg.kind] || sg.kind;
+  if (sg.pattern || kind) L.push(`Technique: ${[sg.pattern, kind].filter(Boolean).join(' · ')} (${sg.impact} impact, ${sg.effort} effort)`);
+  if (sg.files.length) L.push(`Files: ${sg.files.join(', ')}`);
+  L.push('', `Why: ${sg.why}`);
+  if (sg.how) L.push('', `How: ${sg.how}`);
+  if (sg.example) L.push('', 'Sketch of the shape after the change:', sg.example);
+  L.push('', 'Keep the behaviour the same and the existing tests passing. Say what you changed, and what you decided not to change and why.');
+  return L.join('\n');
+}
+
+function renderAi() {
+  const hit = aiEntry();
+  el.aiCard.hidden = !hit;
+  clear(el.aiCard);
+  if (!hit) return;
+  const { e, stale } = hit;
+  const btn = (label, fn, cls = 'ghost', title) => h('button', { type: 'button', class: cls, title, on: { click: fn } }, label);
+  const close = () => { for (const [k, v] of S.ai) if (v === e) S.ai.delete(k); if (S.aiLast?.e === e) S.aiLast = null; renderAi(); renderProgress(); };
+  const sub = e.state === 'busy' ? 'Claude is reading the changes…' : e.state === 'error' ? 'Could not review' : `${e.res.model || 'Claude'} · ${e.scope}`;
+  el.aiCard.append(h('div', { class: 'aih' }, h('b', null, 'AI review'), h('span', { class: 'muted' }, sub), h('span', { class: 'sp' }),
+    e.state === 'busy' ? null : btn(stale ? 'Review again' : 'Run again', aiReview, 'ghost', 'Read the changes again and ask Claude anew'),
+    e.state === 'busy' ? null : btn('Close', close, 'ghost', 'Hide this card — AI review in the toolbar brings it back')));
+  if (e.state === 'busy') return el.aiCard.append(h('div', { class: 'aib muted', role: 'status' }, `Reading the diff of ${plural(e.files, 'file')} and asking Claude which design patterns and refactorings would help. This usually takes 30–90 seconds.`));
+  if (e.state === 'error') return el.aiCard.append(h('div', { class: 'aib err', role: 'alert' }, e.err));
+  const r = e.res;
+  if (stale) el.aiCard.append(h('div', { class: 'aib note' }, 'The changes moved on since this review — some of it may be out of date.'));
+  if (r.overview) el.aiCard.append(h('p', { class: 'aib aiov' }, r.overview));
+  if (r.good.length) el.aiCard.append(h('div', { class: 'ail' }, 'Done well'), h('ul', { class: 'good' }, r.good.map((g) => h('li', null, g))));
+  const shown = r.suggestions.map((sg, i) => [sg, i]).filter(([, i]) => !e.hidden.has(i));
+  el.aiCard.append(h('div', { class: 'ail' }, r.suggestions.length ? `${plural(r.suggestions.length, 'suggestion')} to make it easier to maintain and extend` : 'Suggestions'));
+  if (!r.suggestions.length) el.aiCard.append(h('div', { class: 'aib muted' }, 'Nothing to suggest — for a change this size the design is fine as it is.'));
+  for (const [sg, i] of shown) {
+    const open = e.open.has(i), more = !!(sg.how || sg.example);
+    el.aiCard.append(h('div', { class: 'sg ' + sg.impact },
+      h('div', { class: 'sgh' },
+        h('span', { class: 'tag' + (sg.impact === 'high' ? '' : sg.impact === 'medium' ? ' sent' : ' off') }, `${sg.impact} impact`),
+        h('b', null, sg.title),
+        sg.pattern ? h('span', { class: 'chip' }, sg.pattern) : null,
+        AI_KIND[sg.kind] ? h('span', { class: 'chip' }, AI_KIND[sg.kind]) : null,
+        h('span', { class: 'chip' }, `${sg.effort} effort`),
+        h('span', { class: 'sp' }),
+        more ? btn(open ? 'Less' : 'How', () => { if (open) e.open.delete(i); else e.open.add(i); renderAi(); }, 'link', open ? 'Hide the steps' : 'Show the steps and the code sketch') : null),
+      sg.files.length ? h('div', { class: 'sgf' }, sg.files.map((p) => btn(p, () => reveal(p), 'link', 'Go to the file'))) : null,
+      sg.why ? h('p', { class: 'sgw' }, sg.why) : null,
+      open && sg.how ? [h('div', { class: 'sgl' }, 'How'), h('p', { class: 'sgw' }, sg.how)] : null,
+      open && sg.example ? [h('div', { class: 'sgl' }, 'Sketch'), h('pre', { class: 'pre', tabindex: '0' }, sg.example)] : null,
+      h('div', { class: 'sga' },
+        shell.embedded && agentId() ? btn('Ask agent', () => openAskApply(X, aiText(sg)), 'link', 'Send this suggestion to the agent as a task') : null,
+        btn('Copy', async () => toast((await copy(aiText(sg))) ? 'Suggestion copied.' : 'Could not copy the suggestion.'), 'link'),
+        btn('Hide', () => { e.hidden.add(i); renderAi(); }, 'link', 'Hide this suggestion'))));
+  }
+  if (e.hidden.size) el.aiCard.append(h('div', { class: 'aib muted' }, `${plural(e.hidden.size, 'suggestion')} hidden. `, btn('Show all', () => { e.hidden.clear(); renderAi(); }, 'link')));
+  const ft = [];
+  if (r.files) ft.push(`Claude read ${plural(r.files, 'file')}`);
+  if (r.omitted.length) ft.push(`${plural(r.omitted.length, 'file')} left out because the change is too large: ${r.omitted.slice(0, 3).join(', ')}${r.omitted.length > 3 ? '…' : ''}`);
+  if (r.secret.length) ft.push(`${plural(r.secret.length, 'secret file')} sent by name only`);
+  if (r.cut) ft.push('the diff was cut at the size limit');
+  ft.push('suggestions, not verdicts — the code is unchanged until you or the agent act');
+  el.aiCard.append(h('div', { class: 'aift' }, ft.join(' · ') + '.'));
+}
+
 // ── Navigation ──────────────────────────────────────────────────────────────────────────────────
 function setCur(path) {
   if (S.cur === path) return;
@@ -1207,6 +1318,7 @@ function barCmd(cmd, x) {
     case 'unified': case 'split': return setSplit(cmd === 'split');
     case 'follow': return flipFollow();
     case 'refresh': return reload();
+    case 'ai': return aiReview();
     case 'keys': return openKeys();
   }
 }
@@ -1214,6 +1326,7 @@ el.scope.addEventListener('click', () => scopeMenu(el.scope));
 el.filter.addEventListener('click', () => filterMenu(el.filter));
 el.follow.addEventListener('click', flipFollow);
 el.refresh.addEventListener('click', reload);
+el.ai.addEventListener('click', aiReview);
 el.keys.addEventListener('click', () => openKeys());
 el.q.addEventListener('input', debounce(() => { S.filter.text = el.q.value.trim().toLowerCase(); applyFilter(); }, 120));
 el.q.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); el.q.value = ''; S.filter.text = ''; applyFilter(); el.diff.focus(); } });
@@ -1235,6 +1348,7 @@ bindKeys({
   e: () => { const c = curCard(); if (!c) return; if (!editable(c.f)) return toast('This file cannot be edited here.'); openEditor(X, c.f.path, c.d?.hunks[Math.max(0, S.hunk)]?.newStart || 0); },
   x: () => { const c = curCard(); if (!c) return; c.fold = !folded(c); drawHead(c); want(c); },
   s: () => setSplit(!S.split),
+  a: () => aiReview(),
   w: () => { const c = curCard(); if (!c || !asWeb(c.f)) return toast('Only an HTML file can be shown as a web page.'); setWeb(c, !c.web); },
   z: () => { const c = curCard(); if (!c || !asWeb(c.f)) return toast('Only an HTML file can be shown as a web page.'); openWebFull(c.f); },
   f: () => document.body.classList.toggle('focus'),
