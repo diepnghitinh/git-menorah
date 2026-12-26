@@ -111,6 +111,7 @@ GitMenorah treats worktrees as the default way to work, not an advanced trick.
 
 - **Commit graph** with branch and tag lanes, commit details and changed files as a path list or tree.
 - **Files view** with a file tree, per-file history and a built-in terminal. Markdown files open with a **Preview | Code** switch.
+- **AI review** in the IDE's Review tab. Claude reads the diffs you are looking at and suggests design patterns and refactorings (Strategy, Extract Function, a seam for tests…) that make the code easier to maintain and extend, each with why, how and a code sketch. **Ask agent** hands a suggestion to the agent in the chat panel; nothing is changed until you send it.
 - **Stage, unstage or discard** any file or folder in the working tree. Discard always shows the exact `git restore` / `git clean` commands first and never deletes untracked secret files such as `.env.local`.
 - **Branches, remotes and stashes** in one sidebar, with fetch, pull, push, stash and pop.
 - **Review before run.** Every action opens a dialog with the exact `git` commands and any warnings. **Command history** in the bottom tray records what ran and what it printed.

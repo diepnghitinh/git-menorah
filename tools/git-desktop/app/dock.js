@@ -316,6 +316,18 @@ const AgentDock = {
     this.last = id;
   },
 
+  // "Ask agent" ở AI review của tab Review: đặt gợi ý vào ô nhắn của agent đang mở (mở agent đó nếu cần)
+  // để người dùng xem lại rồi Enter gửi — không tự gửi.
+  async prefill(nodeId, text) {
+    if (nodeId && this.a?.nodeId !== nodeId) await this.open(nodeId, { focus: false });
+    // open() có thể không đổi agent (lần mở sau thắng, agent đã mất, là shell) — không bỏ nhầm vào ô của agent khác.
+    const t = (!nodeId || this.a?.nodeId === nodeId) ? this.chat?.input : null;
+    if (!t) return toast(nodeId ? 'That agent is not open in the chat panel — open it and click Ask agent again.' : 'Open an agent in the chat panel first.');
+    t.value = t.value.trim() ? t.value.replace(/\s*$/, '\n\n') + text : text;
+    t.dispatchEvent(new Event('input'));
+    t.focus(); t.selectionStart = t.selectionEnd = t.value.length;
+  },
+
   post() { this.app.postGit({ type: 'menorah:dock', nodeId: this.a?.nodeId || null, paths: this.paths, latest: this.latest || [] }); },
 
   // Danh sách agent định kỳ (3 giây, khi đang ở tab Project): cập nhật trạng thái, tên; agent bị

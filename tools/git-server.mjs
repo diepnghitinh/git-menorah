@@ -816,13 +816,16 @@ const claudeBin = () => process.env.CLAUDE_BIN
   || [join(homedir(), '.local', 'bin', 'claude'), '/opt/homebrew/bin/claude', '/usr/local/bin/claude'].find((p) => existsSync(p))
   || 'claude';
 
-function claudePrint(input, timeout = 120000) {
+// Một lượt `claude -p` không công cụ, trả JSON theo schema. Dùng cho Generate (commit message) và
+// AI review (gợi ý design pattern); mỗi nơi đưa prompt/schema/model của mình.
+function claudePrint(input, { schema = SUGGEST_SCHEMA, prompt = SUGGEST_PROMPT, model = SUGGEST_MODEL, timeout = 120000 } = {}) {
   return new Promise((done) => {
     const child = spawn(claudeBin(), ['-p', '--safe-mode', '--tools', '', '--strict-mcp-config', '--no-session-persistence',
-      '--model', SUGGEST_MODEL, '--output-format', 'json', '--json-schema', SUGGEST_SCHEMA, '--system-prompt', SUGGEST_PROMPT],
+      '--model', model, '--output-format', 'json', '--json-schema', schema, '--system-prompt', prompt],
     { cwd: tmpdir(), env: process.env, stdio: ['pipe', 'pipe', 'pipe'] });
     let out = '', err = '';
-    const guard = setTimeout(() => { child.kill('SIGKILL'); done({ err: 'Claude took longer than 2 minutes — try again.' }); }, timeout);
+    const mins = Math.round(timeout / 60000);
+    const guard = setTimeout(() => { child.kill('SIGKILL'); done({ err: `Claude took longer than ${mins} minute${mins === 1 ? '' : 's'} — try again.` }); }, timeout);
     child.stdout.on('data', (d) => { out += d; });
     child.stderr.on('data', (d) => { err += d; });
     child.on('error', (e) => { clearTimeout(guard); done({ err: e.code === 'ENOENT' ? 'Claude Code CLI not found — install it or set CLAUDE_BIN.' : e.message }); });
@@ -872,6 +875,148 @@ async function gitSuggestMessage(body) {
     if (!summary) throw new Error('Claude returned an empty summary — try again.');
     return { summary, description: String(r.msg.description || '').trim().slice(0, 8000), cut: text !== diff.out };
   } finally { suggestBusy.delete(dir); }
+}
+
+// Nút "AI review" ở tab Review: Claude đọc diff (và nội dung tệp nhỏ) của các tệp đang xem rồi gợi ý
+// design pattern / kỹ thuật tái cấu trúc để code dễ bảo trì và mở rộng hơn. Không chạy công cụ, không
+// sửa gì — kết quả là JSON theo schema để trang vẽ thành thẻ, và người dùng tự quyết định đưa cho agent.
+const ADVISE_MODEL = process.env.RUN_REVIEW_MODEL || 'claude-sonnet-5-6';
+const ADVISE_FILES_MAX = 40;
+const ADVISE_DIFF_MAX = 160 * 1024;      // tổng diff gửi đi
+const ADVISE_CTX_MAX = 120 * 1024;       // tổng nội dung tệp đầy đủ kèm theo (tệp nhỏ, để thấy cấu trúc quanh chỗ sửa)
+const ADVISE_FILE_MAX = 24 * 1024;       // chỉ kèm nguyên tệp khi nhỏ hơn mức này
+const ADVISE_SCHEMA = JSON.stringify({
+  type: 'object', additionalProperties: false, required: ['overview', 'good', 'suggestions'],
+  properties: {
+    overview: { type: 'string' },
+    good: { type: 'array', items: { type: 'string' } },
+    suggestions: {
+      type: 'array',
+      items: {
+        type: 'object', additionalProperties: false,
+        required: ['title', 'kind', 'pattern', 'impact', 'effort', 'files', 'why', 'how', 'example'],
+        properties: {
+          title: { type: 'string' },
+          kind: { type: 'string', enum: ['design-pattern', 'refactor', 'maintainability', 'extensibility', 'smell', 'testing'] },
+          pattern: { type: 'string' },
+          impact: { type: 'string', enum: ['high', 'medium', 'low'] },
+          effort: { type: 'string', enum: ['small', 'medium', 'large'] },
+          files: { type: 'array', items: { type: 'string' } },
+          why: { type: 'string' },
+          how: { type: 'string' },
+          example: { type: 'string' },
+        },
+      },
+    },
+  },
+});
+const ADVISE_PROMPT = `You are a senior software engineer reviewing a code change for design quality. Code review is a craft: your job is not to find typos but to see the shape of the code and show how it could be easier to maintain and extend.
+You get the diff of every changed file and, for small files, the whole current file for context. Read the change as a whole first: what it does, which responsibilities it adds or touches, how the new code is coupled to the old.
+Then suggest concrete improvements, each one an application of a named technique: a design pattern (Strategy, State, Command, Observer, Adapter, Facade, Factory, Builder, Decorator, Template Method, Chain of Responsibility, Repository, Specification, Null Object...), a refactoring (Extract Function/Class, Replace Conditional with Polymorphism, Introduce Parameter Object, Replace Magic Number, Encapsulate Collection...), a principle (SOLID, DRY, separation of concerns, dependency inversion, composition over inheritance, immutability, pure functions at the core / effects at the edges), or a testing seam.
+Rules:
+- Only suggest what the code shown supports. Quote real identifiers and file paths from the diff. Never invent functions or files that are not there.
+- Match the language and idioms of the code (its framework, its existing patterns and naming). Do not propose a pattern that fights the codebase's own style; if the code is deliberately small and procedural, say when a pattern is NOT worth it.
+- Prefer suggestions that remove duplication, make a future change touch one place instead of many, make behaviour testable, or make the extension point explicit. Skip formatting, naming nits and anything a linter catches.
+- 0 to 6 suggestions, most valuable first. An empty list is a fine answer for a clean change. impact = how much it helps maintainability/extensibility; effort = how much work it is.
+- files: repo-relative paths from the input, only the ones the suggestion touches.
+- why: the concrete problem in the current code, 1-3 sentences. how: the steps to apply the technique, 2-6 sentences or short numbered steps, specific to this code.
+- example: an optional short code sketch (under 40 lines) in the file's own language showing the shape after the change, or an empty string. Plain code, no Markdown fences.
+- good: 0-3 things the change already does well design-wise, one sentence each; honest, not flattery.
+- overview: 2-4 sentences on what the change does and the state of its design. Plain prose, no Markdown.
+Write in English.`;
+const adviseBusy = new Set();
+
+async function gitReviewAdvise(body) {
+  const { dir } = await gitTarget(body);
+  if (adviseBusy.has(dir)) throw new Error('Already reviewing this repository — wait for it to finish.');
+  adviseBusy.add(dir);
+  try {
+    const s = await gitStatus(dir, 'all', Infinity);
+    if (s.error) throw new Error(s.error);
+    const want = Array.isArray(body.files) ? body.files : [];
+    const byPath = new Map(s.files.map((f) => [f.path, f]));
+    // Chỉ nhận tệp còn thay đổi thật trong status; staged/unstaged tách như tab Review hiện.
+    const picked = [];
+    for (const w of want) {
+      if (!w || typeof w.path !== 'string') continue;
+      const f = byPath.get(w.path);
+      if (!f) continue;
+      const staged = !!w.staged;
+      if (f.xy === '??' ? staged : staged ? f.xy[0] === '.' : f.xy[1] === '.') continue;
+      if (!picked.some((x) => x.path === f.path && x.staged === staged)) picked.push({ path: f.path, staged, f });
+      if (picked.length >= ADVISE_FILES_MAX * 4) break;
+    }
+    if (!picked.length) throw new Error('No changed files to review — they may have been committed or reverted. Click Refresh.');
+    // Tệp quá hạn mức (số tệp hoặc tổng diff) được gom vào omitted: báo cho Claude lẫn người dùng, không lặng lẽ bỏ.
+    const omitted = picked.splice(ADVISE_FILES_MAX).map((x) => x.path);
+    const hidden = (f) => isSecret(f.path) || (f.orig && isSecret(f.orig));
+    const secret = picked.filter((x) => hidden(x.f)).map((x) => x.path);
+    const shown = picked.filter((x) => !hidden(x.f));
+    // Diff từng tệp, như gitDiff; tệp mới (??) so với /dev/null.
+    let diffs = '', used = 0, cut = false, included = 0;
+    for (const [i, x] of shown.entries()) {
+      const from = x.f.orig || null;
+      const args = x.f.xy === '??' ? ['diff', '--no-index', '--', '/dev/null', x.path]
+        : x.staged ? ['diff', '--cached', '-M', '--', ...(from ? [from, x.path] : [x.path])]
+        : ['diff', '--', x.path];
+      const r = await git(dir, args, 15000);
+      if (!r.ok && !(r.code === 1 && r.out)) continue;
+      if (!r.out.trim()) continue;
+      let t = r.out;
+      if (/\x00/.test(t.slice(0, 8000)) || /^Binary files /m.test(t)) { diffs += `\n### ${x.path} (${x.staged ? 'staged' : 'unstaged'}): binary, not shown\n`; continue; }
+      if (used + t.length > ADVISE_DIFF_MAX) {
+        const room = ADVISE_DIFF_MAX - used;
+        if (room < 2000) { cut = true; omitted.push(...shown.slice(i).map((y) => y.path)); break; }
+        t = t.slice(0, t.lastIndexOf('\n', room)) + '\n[diff truncated]\n'; cut = true;
+      }
+      diffs += `\n### ${x.path} (${x.f.xy === '??' ? 'new file' : x.staged ? 'staged' : 'unstaged'})\n${t}`;
+      used += t.length; included++;
+      if (cut) { omitted.push(...shown.slice(i + 1).map((y) => y.path)); break; }
+    }
+    if (!diffs.trim()) throw new Error('These files have no content changes to review.');
+    // Kèm nguyên tệp nhỏ (bản đang có trên đĩa; tệp staged thì bản trong index) để Claude thấy cấu trúc xung quanh.
+    let ctx = '', cused = 0;
+    const seen = new Set();
+    for (const x of shown) {
+      if (seen.has(x.path) || x.f.xy[1] === 'D' || x.f.xy[0] === 'D') continue;
+      seen.add(x.path);
+      let text = null;
+      try {
+        if (x.staged && x.f.xy !== '??') { const r = await git(dir, ['show', `:${x.path}`], 8000); text = r.ok ? r.out : null; }
+        // lstat: symlink (kể cả trỏ ra ngoài repo hay vào tệp bí mật) không phải isFile → bỏ qua, isSecret chỉ soát tên liên kết.
+        else { const st = await lstat(join(dir, x.path)).catch(() => null); if (st?.isFile() && st.size <= ADVISE_FILE_MAX) text = await readFile(join(dir, x.path), 'utf8'); }
+      } catch { text = null; }
+      if (text == null || text.length > ADVISE_FILE_MAX || /\x00/.test(text.slice(0, 8000))) continue;
+      if (cused + text.length > ADVISE_CTX_MAX) break;
+      ctx += `\n### ${x.path}\n${text}${text.endsWith('\n') ? '' : '\n'}`;
+      cused += text.length;
+    }
+    const log = await git(dir, ['log', '-n', '12', '--no-merges', '--format=%s'], 5000);
+    const input = [
+      `Branch: ${s.branch || '(detached HEAD)'}`,
+      `Recent commit subjects (for context on what the project is doing):\n${log.out.trim() || '(none)'}`,
+      typeof body.note === 'string' && body.note.trim() && `Reviewer's note:\n${body.note.trim().slice(0, 1500)}`,
+      secret.length && `Secret files changed too (content not shown): ${secret.join(', ')}`,
+      `Changed files (${shown.length}):\n${shown.map((x) => `${x.f.xy === '??' ? 'A' : x.staged ? x.f.xy[0] : x.f.xy[1]} ${x.path}${x.staged ? ' (staged)' : ''}`).join('\n')}`,
+      omitted.length && `Also changed but NOT included below (over the size limit — do not guess about them): ${omitted.slice(0, 60).join(', ')}${omitted.length > 60 ? `, … (${omitted.length} in all)` : ''}`,
+      `Diffs:${diffs}`,
+      ctx && `Full current content of the small changed files:${ctx}`,
+    ].filter(Boolean).join('\n\n');
+    const r = await claudePrint(input, { schema: ADVISE_SCHEMA, prompt: ADVISE_PROMPT, model: ADVISE_MODEL, timeout: 180000 });
+    if (r.err) throw new Error(r.err);
+    const m = r.msg || {};
+    const str = (v, n) => String(v ?? '').trim().slice(0, n);
+    const paths = new Set(shown.map((x) => x.path));
+    const suggestions = (Array.isArray(m.suggestions) ? m.suggestions : []).slice(0, 8).map((x) => ({
+      title: str(x.title, 160), kind: str(x.kind, 30), pattern: str(x.pattern, 80), impact: str(x.impact, 10), effort: str(x.effort, 10),
+      files: (Array.isArray(x.files) ? x.files : []).map((p) => str(p, 400)).filter((p) => paths.has(p)).slice(0, 12),
+      why: str(x.why, 2000), how: str(x.how, 4000), example: str(x.example, 6000),
+    })).filter((x) => x.title);
+    return {
+      overview: str(m.overview, 2000), good: (Array.isArray(m.good) ? m.good : []).map((g) => str(g, 400)).filter(Boolean).slice(0, 3),
+      suggestions, files: included, omitted: omitted.length, secret: secret.length, cut, model: ADVISE_MODEL,
+    };
+  } finally { adviseBusy.delete(dir); }
 }
 
 // Tiến trình đang đứng trong thư mục `dir` (cwd) — stack dev chạy từ worktree, terminal đã cd vào.
@@ -2106,6 +2251,7 @@ export async function gitRoute(req, res, url) {
   if (post && p === '/api/git/save') return out(await gitSave(await readBody(req, FILE_MAX * 3)));
   if (post && p === '/api/git/identity') return out(await gitSetIdentity(await readBody(req)));
   if (post && p === '/api/git/suggest-message') return out(await gitSuggestMessage(await readBody(req)));
+  if (post && p === '/api/git/review-advise') return out(await gitReviewAdvise(await readBody(req)));
   if (post && p === '/api/git/extra') return out(await gitAddExtra(await readBody(req)));
   if (post && p === '/api/git/abs-info') return out(await gitAbsInfo(await readBody(req)));
   if (post && p === '/api/git/abs-file') return out(await gitAbsFile(await readBody(req)));

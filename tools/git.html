@@ -499,6 +499,59 @@
   .rv-h button{padding:2px 9px;font-size:11.5px}
   .rv-b{overflow-x:auto}
   .rv-b .msg{padding:16px}
+  /* AI review: Claude đọc diff đang xem và gợi ý design pattern / tái cấu trúc; khung ở đầu danh sách thẻ tệp. */
+  .rv-aibtn{display:inline-flex;align-items:center;gap:5px}
+  .rv-aibtn .gk-ic{width:13px;height:13px}
+  .rv-aibtn.busy{color:var(--accent);border-color:var(--accent);opacity:1;cursor:progress}
+  .rv-aibtn.busy .gk-ic{animation:gkGenPulse 1.1s ease-in-out infinite}
+  .rv-ai{border:1px solid var(--border);border-radius:8px;background:var(--panel);margin-bottom:12px;font-family:var(--sans)}
+  .rv-ai-h{display:flex;align-items:center;gap:8px;padding:6px 10px;border-bottom:1px solid var(--line);font:12.5px var(--sans)}
+  .rv-ai-h>.gk-ic{width:14px;height:14px;color:var(--accent);flex:none}
+  .rv-ai.busy .rv-ai-h>.gk-ic{animation:gkGenPulse 1.1s ease-in-out infinite}
+  .rv-ai-h .meta{color:var(--muted);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .rv-ai-h .spacer{flex:1}
+  .rv-ai-h button{padding:2px 9px;font-size:11.5px;flex:none}
+  .rv-ai-h .x{border:none;background:none;padding:3px;color:var(--faint);display:inline-flex}
+  .rv-ai-h .x:hover{color:var(--text)}
+  .rv-ai-h .x .gk-ic{width:13px;height:13px}
+  .rv-ai.busy .rv-ai-h,.rv-ai.err .rv-ai-h{border-bottom:0}
+  .rv-ai.err .rv-ai-b{border-top:1px solid var(--line)}
+  .rv-ai-b{padding:10px 12px 12px}
+  .rv-ai-b .err-msg{color:var(--danger);font-size:12.5px;line-height:1.5}
+  .rv-ai .ov{font-size:13px;line-height:1.55;color:var(--text);margin:0 0 10px}
+  .rv-ai .stale{display:flex;align-items:center;gap:8px;padding:6px 10px;margin:0 0 10px;border-radius:6px;background:var(--warn-soft);color:var(--banner-text);font-size:12px}
+  .rv-ai .stale button{padding:1px 8px;font-size:11.5px}
+  .rv-ai .good{margin:0 0 6px;padding:0;list-style:none;display:flex;flex-direction:column;gap:4px}
+  .rv-ai .good li{display:flex;gap:7px;font-size:12.5px;color:var(--muted);line-height:1.5}
+  .rv-ai .good li .gk-ic{width:13px;height:13px;flex:none;margin-top:3px;color:var(--ok)}
+  .rv-ai .none{font-size:12.5px;color:var(--muted);padding:6px 0 2px}
+  .rv-ai .foot{font-size:11px;color:var(--faint);margin-top:10px}
+  .rv-sg{border:1px solid var(--border);border-left-width:3px;border-radius:8px;background:var(--subtle);margin-top:8px}
+  .rv-sg.imp-high{border-left-color:var(--danger)}
+  .rv-sg.imp-medium{border-left-color:var(--warn)}
+  .rv-sg.imp-low{border-left-color:var(--faint)}
+  .rv-sg-h{display:flex;align-items:center;flex-wrap:wrap;gap:3px 7px;padding:6px 10px;cursor:pointer;font:12.5px var(--sans);min-width:0}
+  .rv-sg-h .gk-tw{width:12px;height:12px;color:var(--faint);flex:none}
+  .rv-sg-h .ttl{font-weight:600;flex:1 1 240px;min-width:0;line-height:1.4}
+  .rv-sg-h .imp{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;padding:1px 6px;border-radius:10px;flex:none}
+  .rv-sg.imp-high .imp{background:var(--danger-soft);color:var(--danger)}
+  .rv-sg.imp-medium .imp{background:var(--warn-soft);color:var(--warn)}
+  .rv-sg.imp-low .imp{background:var(--chip);color:var(--muted)}
+  .rv-sg-h .chip{flex:none;font-size:10.5px;padding:0 7px}
+  .rv-sg-h .chip.pat{background:var(--accent-soft);color:var(--accent)}
+  .rv-sg-h .spacer{flex:1}
+  .rv-sg-h .eff{font-size:11px;color:var(--faint);white-space:nowrap;flex:none}
+  .rv-sg.shut .rv-sg-b{display:none}
+  .rv-sg-b{padding:2px 12px 10px 29px;border-top:1px solid var(--line)}
+  .rv-sg-b .files{display:flex;flex-wrap:wrap;gap:4px;margin:8px 0 2px}
+  .rv-sg-b .files .f{font:11.5px var(--mono);padding:1px 7px;border-radius:5px;background:var(--panel)}
+  .rv-sg-b .sec{margin:8px 0 0}
+  .rv-sg-b .lb{display:block;font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--faint);margin-bottom:2px}
+  .rv-sg-b .sec p{margin:0;font-size:12.5px;line-height:1.55;white-space:pre-wrap}
+  .rv-sg-b pre.ex{margin:10px 0 0;background:var(--sunken);border:1px solid var(--line);border-radius:6px;padding:9px 11px;overflow:auto;font:12px/1.5 var(--mono);color:var(--code-text)}
+  .rv-sg-b .acts{display:flex;gap:6px;margin-top:10px}
+  .rv-sg-b .acts button{display:inline-flex;align-items:center;gap:5px;padding:2px 9px;font-size:11.5px}
+  .rv-sg-b .acts .gk-ic{width:12px;height:12px}
   /* Dòng thời gian của Review: cột trái bây giờ → quá khứ, khung phải là mốc đang chọn. */
   .rv-wrap{display:flex;flex:1;min-height:0}
   .rv-pane{flex:1;min-width:0;display:flex;flex-direction:column}
@@ -3129,7 +3182,7 @@ function edDrop(t) {
 
 // ── Review (chế độ IDE): mọi thay đổi chưa commit xếp chồng như Cursor. All changes, hay Latest = các tệp
 // lượt gần nhất của agent ở khung Chat đã sửa. Đọc lại theo nhịp poll để thấy agent đang sửa.
-const REV = { scope: 'all', data: new Map(), shut: new Set(), seq: 0, html: '' };
+const REV = { scope: 'all', data: new Map(), shut: new Set(), seq: 0, html: '', ai: new Map() };
 const REV_MAX = 60;
 const rvKey = (x) => `${x.staged ? 1 : 0}:${x.path}`;
 function rvEntries() {
@@ -3190,12 +3243,15 @@ function exRenderReview(view) {
       <div class="rv-b">${body}</div></div>`;
   }).join('');
   const un = list.filter((x) => !x.staged && !x.secret), what = scope === 'latest' ? 'these' : 'all';
+  const ai = REV.ai.get(EX.key), aiBtn = ai?.busy ? ['run', 'Reviewing…', 'Claude is reading the changes'] : ai?.res && !ai.open ? ['show', 'Show AI review', 'Show the last AI review again']
+    : ['run', 'AI review', 'Claude reads the changes shown here and suggests design patterns and refactorings that make the code easier to maintain and extend. Nothing is changed.'];
   const now = `<div class="ex-crumb rv-bar"><div class="seg sm"><button data-rvscope="all" class="${scope === 'all' ? 'active' : ''}" title="Every uncommitted change in this worktree">All changes · ${all.length}</button><button data-rvscope="latest" class="${scope === 'latest' ? 'active' : ''}" ${MN.dock ? '' : 'disabled'}
       title="${MN.dock ? 'Files changed in the latest turn of the agent in the chat panel' : 'Open an agent in the chat panel first'}">Latest · ${MN.dock ? latest.length : 0}</button></div>
       <span class="meta">${A || D ? `<span class="a">+${A}</span> <span class="d">−${D}</span>` : ''}${list.length > REV_MAX ? ` · first ${REV_MAX} files` : ''}</span><span style="flex:1"></span>
+      <button class="rv-aibtn${ai?.busy ? ' busy' : ''}" data-rvai="${aiBtn[0]}" ${ai?.busy || !rvReviewable().length ? 'disabled' : ''} title="${esc(aiBtn[2])}">${ic('sparkles')}${aiBtn[1]}</button>
       ${un.some((x) => x.st !== 'U') ? `<button class="danger" data-rvall="discard" ${lock} title="Throw away the unstaged changes">Discard ${what}</button>` : ''}${un.length ? `<button data-rvall="stage" ${lock}>Stage ${what}</button>` : ''}
       <button class="primary" data-rvall="commit" ${gitD?.readOnly ? 'disabled' : ''} title="Write the message and commit in Changes on the left">Commit…</button></div>
-    <div class="ex-body diff rv">${cards || `<div class="ex-empty" style="height:100%">${scope === 'latest'
+    <div class="ex-body diff rv">${rvAiHtml(scope)}${cards || `<div class="ex-empty" style="height:100%">${scope === 'latest'
       ? 'The agent\'s latest turn has no uncommitted changes left in this worktree.'
       : 'No uncommitted changes.<br>Files an agent edits show up here as it works.'}</div>`}</div>`;
   const pick = tlPicked(), pane = pick?.t ? tlTurnPane(pick.t) : pick?.c ? tlCommitPane(pick.c) : pick?.p ? tlFilePane(pick.p) : pick?.a ? tlSessionPane(pick.a) : now;
@@ -3214,6 +3270,113 @@ function exRenderReview(view) {
   const tl = view.querySelector('.tl-list'), side = view.querySelector('.ts-side');
   if (tl) tl.scrollTop = tlTop;
   if (side) side.scrollTop = tsTop;
+}
+
+// ── AI review: Claude đọc diff của các tệp đang xem (All changes / Latest) và gợi ý design pattern, kỹ thuật
+// tái cấu trúc để code dễ bảo trì, dễ mở rộng. Kết quả giữ theo worktree (EX.key); đổi tệp sau khi review thì
+// báo "changes since" chứ không tự chạy lại. "Ask agent" đặt gợi ý vào ô nhắn của khung Chat, người dùng gửi.
+// Tệp gửi đi review = danh sách đang hiện, bỏ tệp bí mật; chữ ký của tập đó để biết đã đổi sau khi review.
+const rvReviewable = () => rvEntries().list.slice(0, REV_MAX).filter((x) => !x.secret);
+const rvAiSig = (scope) => scope + '|' + rvReviewable().map(rvKey).sort().join(',');
+async function rvAdvise() {
+  if (!gitSel) return;
+  const key = EX.key, cur = REV.ai.get(key);
+  if (cur?.busy) return;
+  const { scope } = rvEntries(), files = rvReviewable().map((x) => ({ path: x.path, staged: x.staged }));
+  if (!files.length) return toast('No changed files to review.');
+  // Kết quả cũ (res, scope, sig, at, shut) giữ nguyên tới khi lượt mới thành công — chạy lại lỗi thì vẫn hiện bản cũ đúng nhãn.
+  const a = { ...(cur || { res: null, scope, sig: '', at: 0, shut: new Set() }), busy: true, err: '', open: true, n: files.length };
+  const sig = rvAiSig(scope);
+  REV.ai.set(key, a);
+  REV.html = ''; tlPaint();
+  try {
+    const r = await api('/api/git/review-advise', { repo: gitSel.repo, wt: gitSel.wt || '', files });
+    Object.assign(a, { res: r, scope, sig, at: Date.now(), shut: new Set() });
+    if (r.omitted) toast(`The change was large — Claude read ${r.files} of ${r.files + r.omitted} files.`);
+    else if (r.cut) toast('The diff was long — Claude only read the first part.');
+  } catch (e) {
+    a.err = e.message;
+  } finally {
+    a.busy = false;
+    if (EX.key === key) { REV.html = ''; tlPaint(); }
+  }
+}
+const RV_KIND = { 'design-pattern': 'design pattern', refactor: 'refactoring', maintainability: 'maintainability', extensibility: 'extensibility', smell: 'code smell', testing: 'testing' };
+function rvAiHtml(scope) {
+  const a = REV.ai.get(EX.key);
+  if (!a || !a.open) return '';
+  const head = (meta, extra = '') => `<div class="rv-ai-h">${ic('sparkles')}<b>AI review</b><span class="meta">${meta}</span><span class="spacer"></span>${extra}<button class="x" data-rvai="close" title="Hide">${ic('x')}</button></div>`;
+  if (a.busy) return `<div class="rv-ai busy">${head(`Claude is reading ${a.n} file${a.n === 1 ? '' : 's'} and looking for ways to make the code easier to maintain and extend…`)}</div>`;
+  if (a.err && !a.res) return `<div class="rv-ai err">${head('could not run', `<button data-rvai="run">Try again</button>`)}<div class="rv-ai-b"><div class="err-msg">${esc(a.err)}</div></div></div>`;
+  const r = a.res;
+  if (!r) return '';
+  const stale = a.sig !== rvAiSig(scope);
+  const when = a.at ? new Date(a.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+  const meta = `${a.scope === 'latest' ? 'latest turn' : 'all changes'} · ${r.files} file${r.files === 1 ? '' : 's'}${when ? ` · ${when}` : ''}`;
+  const cards = r.suggestions.map((g, i) => {
+    const shut = a.shut.has(i), imp = ['high', 'medium', 'low'].includes(g.impact) ? g.impact : 'low';
+    return `<div class="rv-sg imp-${imp}${shut ? ' shut' : ''}" data-sg="${i}">
+      <div class="rv-sg-h" data-rvai="fold" title="Click to fold">${ic('down', 'gk-tw' + (shut ? ' shut' : ''))}<span class="imp">${imp}</span><span class="ttl">${esc(g.title)}</span>${
+        g.pattern ? `<span class="chip pat">${esc(g.pattern)}</span>` : ''}<span class="chip">${esc(RV_KIND[g.kind] || g.kind)}</span><span class="spacer"></span>${g.effort ? `<span class="eff">${esc(g.effort)} effort</span>` : ''}</div>
+      <div class="rv-sg-b">${g.files.length ? `<div class="files">${g.files.map((f) => `<button class="f" data-rvaifile="${esc(f)}" title="Go to this file">${esc(f)}</button>`).join('')}</div>` : ''}
+        ${g.why ? `<div class="sec"><span class="lb">Why</span><p>${esc(g.why)}</p></div>` : ''}
+        ${g.how ? `<div class="sec"><span class="lb">How</span><p>${esc(g.how)}</p></div>` : ''}
+        ${g.example ? `<pre class="ex"><code>${esc(g.example)}</code></pre>` : ''}
+        <div class="acts">${MN.dock ? `<button class="primary" data-rvai="ask" title="Put this suggestion in the chat panel's message box, ready to send to the agent">${ic('sparkles')}Ask agent</button>` : ''}<button data-rvai="copy" title="Copy this suggestion as a prompt">Copy</button></div>
+      </div></div>`;
+  }).join('');
+  return `<div class="rv-ai">${head(esc(meta), `<button data-rvai="run" title="Review the changes shown now again">Run again</button>`)}<div class="rv-ai-b">
+    ${stale ? `<div class="stale">The changes shown have moved on since this review.<span style="flex:1"></span><button data-rvai="run">Review again</button></div>` : ''}
+    ${a.err ? `<div class="stale">${esc(a.err)}</div>` : ''}
+    ${r.overview ? `<p class="ov">${esc(r.overview)}</p>` : ''}
+    ${r.good.length ? `<ul class="good">${r.good.map((g) => `<li>${ic('check')}<span>${esc(g)}</span></li>`).join('')}</ul>` : ''}
+    ${cards || '<div class="none">No design changes worth suggesting — the change reads clean.</div>'}
+    <div class="foot">Suggestions, not verdicts: Claude saw only the diff${r.secret ? ` (and not the ${r.secret} secret file${r.secret === 1 ? '' : 's'})` : ''}${r.omitted ? `, and ${r.omitted} file${r.omitted === 1 ? '' : 's'} ${r.omitted === 1 ? 'was' : 'were'} left out because the change is too large` : r.cut ? ', and the longest diff was truncated' : ''}. Nothing in your files was changed.</div>
+  </div></div>`;
+}
+function rvAiPrompt(g) {
+  return [
+    'Apply this code review suggestion.',
+    g.files.length && `Files: ${g.files.join(', ')}`,
+    `Suggestion: ${g.title}${g.pattern ? ` (${g.pattern})` : ''}`,
+    g.why && `Why: ${g.why}`,
+    g.how && `How: ${g.how}`,
+    g.example && `Example of the shape after the change:\n${g.example}`,
+    'Keep the behaviour the same, change only what the suggestion needs, follow the existing style of the codebase, and run the existing tests if there are any.',
+  ].filter(Boolean).join('\n\n');
+}
+function rvAiClick(b) {
+  const act = b.dataset.rvai, a = REV.ai.get(EX.key);
+  if (act === 'run') return b.disabled ? null : rvAdvise();
+  if (!a) return;
+  if (act === 'close' || act === 'show') { a.open = act === 'show'; REV.html = ''; return tlPaint(); }
+  const card = b.closest('.rv-sg'), i = Number(card?.dataset.sg), g = a.res?.suggestions[i];
+  if (act === 'fold' && card) {
+    const shut = !a.shut.has(i);
+    shut ? a.shut.add(i) : a.shut.delete(i);
+    card.classList.toggle('shut', shut);
+    card.querySelector('.rv-sg-h .gk-tw')?.classList.toggle('shut', shut);
+    REV.html = '';
+    return;
+  }
+  if (!g) return;
+  if (act === 'copy') return copy(rvAiPrompt(g), 'Suggestion copied as a prompt');
+  if (act === 'ask') {
+    if (!MN.dock) return toast('Open an agent in the chat panel first.');
+    mnPost({ type: 'menorah:chat-prefill', nodeId: MN.dock, text: rvAiPrompt(g) });
+    toast('Put in the message box — press Enter to send it to the agent');
+  }
+}
+// Tên tệp trong một gợi ý: cuộn tới thẻ của nó; tệp không còn trong danh sách thì mở diff WIP ở tab.
+function rvAiGo(rel) {
+  const card = $('exView').querySelector(`.rv-file[data-path="${CSS.escape(rel)}"]`);
+  if (card) {
+    const k = card.dataset.rv;
+    if (REV.shut.has(k)) { REV.shut.delete(k); card.classList.remove('shut'); card.querySelector('.rv-h .gk-tw')?.classList.remove('shut'); REV.html = ''; }
+    return card.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }
+  const f = (gitD?.status.files || []).find((x) => x.path === rel);
+  if (f) exOpenWork(rel, f.xy !== '??' && f.xy[1] === '.', false);
 }
 
 // ─── Dòng thời gian của Review: bây giờ → quá khứ ───────────────────────────
@@ -3986,6 +4149,10 @@ $('gkEx').addEventListener('click', (e) => {
     const { scope, list } = rvEntries();
     return gitAct(ra.dataset.rvall, scope === 'all' ? { all: true } : { paths: [...new Set(list.filter((x) => !x.staged && !x.secret).map((x) => x.path))] });
   }
+  const ai = e.target.closest('[data-rvai]');
+  if (ai) return rvAiClick(ai);
+  const af = e.target.closest('[data-rvaifile]');
+  if (af) return rvAiGo(af.dataset.rvaifile);
   const rf = e.target.closest('.rv-file');
   if (rf) {
     const b = e.target.closest('[data-rvact]');

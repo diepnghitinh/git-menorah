@@ -73,6 +73,18 @@ New
   commits and dims the rest. An agent turn's file cards now show the lines
   where the agent explained that file, and every turn in the timeline
   gets a one-line summary of what the agent did.
+- AI review in the Review tab. Click AI review in the bar above the file
+  cards and Claude reads the diffs you are looking at (All changes or
+  Latest) and suggests design patterns and refactorings that would make the
+  code easier to maintain and extend: a Strategy instead of a growing
+  switch, Extract Function for a duplicated block, a seam for tests, and so
+  on. Each suggestion names the technique, the files it touches, why it
+  helps, how to apply it and a short code sketch, ranked by impact and
+  effort, with what the change already does well listed first. Ask agent
+  puts a suggestion into the chat panel's message box so the agent can
+  apply it; Copy copies it as a prompt. Nothing in your files is changed.
+  Runs through Claude Code's own sign-in; set RUN_REVIEW_MODEL to pick the
+  model.
 - Slimmer scrollbars everywhere: a thin rounded thumb that floats off the
   edge and blends with light and dark backgrounds, with no arrow buttons.
   Menus, popups, the chat and the IDE code editor use them too, instead of

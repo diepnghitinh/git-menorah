@@ -772,6 +772,8 @@ const app = {
         this.goNode(String(m.projectId), m.nodeId, m.canvasId);
       } else if (m.type === 'menorah:chat-agent' && typeof m.nodeId === 'string') {
         AgentDock.open(m.nodeId);
+      } else if (m.type === 'menorah:chat-prefill' && typeof m.text === 'string') {
+        AgentDock.prefill(typeof m.nodeId === 'string' ? m.nodeId : null, m.text.slice(0, 20000));
       } else if (m.type === 'menorah:timeline-req' && Array.isArray(m.nodes)) {
         const nodes = m.nodes.filter((x) => typeof x === 'string').slice(0, 50);
         Timeline.collect(nodes).then((turns) => this.postGit({ type: 'menorah:timeline', id: m.id, turns }));
