@@ -64,12 +64,13 @@ class ChatView {
     if (sizeKey) this.bindResize(sizeKey);
     if (drop) this.bindDrop();
     this.input.addEventListener('paste', async (e) => {
-      const dt = e.clipboardData;
-      const real = [...dt.files].some((f) => window.menorah.pathOf(f));
-      if (dt.types.includes('text/plain') && !real) return;
+      const dt = e.clipboardData, it = pasteIntent(dt);
+      if (!it) return;
       e.preventDefault();
       // Ảnh trong clipboard không kèm tệp (ảnh chụp ⌃⇧⌘4, Copy Image) → lưu vào uploads/ rồi đính kèm.
-      let paths = dt.files.length ? await droppedPaths(dt) : [];
+      let paths = it.any ? await droppedPaths(dt, 'clipboard', it.realOnly) : [];
+      // Rust shell: the clipboard had text next to data that is no file on disk → paste the text.
+      if (!paths.length && it.text) { this.input.setRangeText(it.text, this.input.selectionStart, this.input.selectionEnd, 'end'); this.input.dispatchEvent(new Event('input')); return; }
       if (!paths.length) { const p = await window.menorah.clipboardImage(); if (p) paths = [p]; }
       if (paths.length) this.attach(paths);
     });
@@ -150,7 +151,8 @@ class ChatView {
     this.el.addEventListener('drop', async (e) => {
       if (!files(e)) return;
       e.preventDefault(); depth = 0; mark(false);
-      const paths = await droppedPaths(e.dataTransfer);
+      let paths = [];
+      try { paths = await droppedPaths(e.dataTransfer); } catch (err) { return toast(errText(err)); }
       if (paths.length) this.attach(paths); else toast('Nothing to attach — drop image files or files from Finder.');
     });
   }
@@ -216,6 +218,7 @@ class ChatView {
     if (this.busy) { this.again = true; return; }
     this.busy = true;
     try { await this.read(); } finally { this.busy = false; }
+    if (!this.source && this.useRev !== Usage.rev) this.renderMeta(this.msgs);
     if (this.again) { this.again = false; this.poll(); }
   }
 
@@ -404,13 +407,15 @@ class ChatView {
     // Vừa chọn model: hiện model đã chọn tới khi transcript có câu trả lời mới (của model đó).
     if (this.picked && at >= this.picked.n) this.picked = null;
     this.model = model;
-    const sid = this.sessionId, shown = this.picked?.id || model;
+    this.useRev = Usage.rev;
+    const sid = this.sessionId, shown = this.picked?.id || model, ctx = Usage.ctx(this.node.id);
     this.metaEl.replaceChildren(
       CHAT_MODELS[this.node.agent]
         ? h('button.meta.chat-model', { type: 'button', title: `${shown || 'Model'} — click to switch model`, onclick: (e) => this.modelMenu(e.currentTarget) },
           shown ? shown.replace(/^claude-/, '') : 'model', icon('chev'))
         : model ? h('button.meta', { type: 'button', title: `${model} — click to copy`, onclick: () => copyText(model, 'Model ID') }, model.replace(/^claude-/, '')) : '',
-      tokens ? h('span.meta', { title: 'Context size of the last request' }, `${fmtTokens(tokens)} ctx`) : '',
+      ctx ? h('span.meta', { title: Usage.tip(this.node.id) }, `${Usage.tok(ctx.used)} / ${Usage.tok(ctx.max)} · ${ctx.pct}%`)
+        : tokens ? h('span.meta', { title: 'Context size of the last request' }, `${fmtTokens(tokens)} ctx`) : '',
       sid ? h('button.meta', { type: 'button', title: `Session ${sid} — click to copy`, onclick: () => copyText(sid, 'Session ID') }, icon('copy'), sid.slice(0, 8)) : '');
   }
 

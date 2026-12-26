@@ -11,11 +11,13 @@
 -->
 <script>
   // Color mode in localStorage 'gitmenorah-theme': auto (follows the system) | light | dark.
+  // Inside the GitMenorah app this page is a frame and the app owns the choice: it switches
+  // prefers-color-scheme for the whole window, so the page only follows that.
   // Runs before the page paints; another tab changing the mode updates this one (storage event).
   (() => {
     const mq = matchMedia('(prefers-color-scheme: dark)');
     const apply = () => {
-      const m = localStorage.getItem('gitmenorah-theme');
+      const m = window.parent === window ? localStorage.getItem('gitmenorah-theme') : null;
       document.documentElement.dataset.theme = m === 'light' || m === 'dark' ? m : mq.matches ? 'dark' : 'light';
       window.onThemeChange?.();
     };
@@ -128,7 +130,8 @@
   .gk-pick .dd{border:none;background:none;padding:4px 8px;border-radius:7px;display:flex;flex-direction:column;
     align-items:flex-start;line-height:1.3;min-width:0;max-width:300px;text-align:left}
   .gk-pick .dd:hover:not(:disabled){background:var(--hover);color:inherit}
-  .gk-pick .lb{font-size:10.5px;color:var(--faint);text-transform:uppercase;letter-spacing:.05em;font-weight:650}
+  .gk-pick .lb{font-size:10.5px;color:var(--faint);text-transform:uppercase;letter-spacing:.05em;font-weight:650;
+    max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .gk-pick .vl{font-size:13.5px;font-weight:650;display:flex;gap:5px;align-items:center;max-width:100%}
   .gk-pick .vl span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .gk-pick .vl .gk-ic{width:13px;height:13px;color:var(--faint)}
@@ -495,6 +498,19 @@
   .rv-h .ai .gk-ic{width:12px;height:12px}
   .rv-h .chip{font-size:10px;padding:0 6px}
   .rv-h .spacer{flex:1}
+  .rv-h .seg.sm{flex:none}
+  .rv-web{display:block;width:100%;height:min(72vh,900px);min-height:240px;border:0;border-radius:0 0 8px 8px;background:#fff;resize:vertical}
+  /* Trang web phủ kín cửa sổ (wfOpen); trong app, vỏ app kéo iframe này trùm cả khung Chat (menorah:full). */
+  dialog.wf{border:0;padding:0;margin:0;width:100%;height:100%;max-width:none;max-height:none;background:var(--panel);color:var(--text);overflow:hidden}
+  dialog.wf[open]{display:flex;flex-direction:column}
+  .wf-h{display:flex;align-items:center;gap:6px;padding:7px 14px;border-bottom:1px solid var(--border);flex:none}
+  .wf-h .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 12.5px var(--mono)}
+  .wf-h button{padding:4px 11px;font-size:12px}
+  .wf-h [data-wf="0"]{min-width:58px;font-variant-numeric:tabular-nums}
+  .wf-b{flex:1;min-height:0;overflow:hidden;background:#fff}
+  .wf-b iframe{display:block;width:100%;height:100%;border:0;transform-origin:0 0}
+  .ts-web{padding:0;overflow:hidden;display:flex}
+  .ts-web .rv-web{flex:1;height:auto;border-radius:0;resize:none}
   .rv-h .ad{font:11.5px var(--mono);white-space:nowrap}
   .rv-h button{padding:2px 9px;font-size:11.5px}
   .rv-b{overflow-x:auto}
@@ -667,14 +683,15 @@
   .ts-side .tl-st{padding:4px 10px;border-top:1px solid var(--line);font-size:12px}
   .ts-view{flex:1;min-width:0;display:flex;flex-direction:column}
   .ts-view .ex-body{flex:1;min-height:0}
-  .ts-vh{display:flex;align-items:center;gap:6px;padding:5px 10px;border-bottom:1px solid var(--line);background:var(--panel);font-size:12.5px;flex:none;min-height:34px}
-  .ts-vh .p{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:12px var(--mono)}
+  .ts-vh{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:5px 10px;border-bottom:1px solid var(--line);background:var(--panel);font-size:12.5px;flex:none;min-height:34px}
+  .ts-vh .p{min-width:0;max-width:calc(100% - 22px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:12px var(--mono)}
   .ts-vh .p .d{color:var(--faint)}
   .ts-vh .st{width:16px;height:16px;border-radius:4px;font:700 10px/16px var(--mono);text-align:center;flex:none;background:var(--warn-soft);color:var(--warn)}
   .ts-vh .st.A{background:var(--ok-soft);color:var(--ok)} .ts-vh .st.D{background:var(--danger-soft);color:var(--danger)}
   .ts-vh .ad{font:11.5px var(--mono);white-space:nowrap}
   .ts-vh .ad .a{color:var(--ok);font-weight:600} .ts-vh .ad .d{color:var(--danger);font-weight:600}
   .ts-vh .chip{font-size:10px;padding:0 6px;flex:none}
+  .ts-vh .seg{flex:none}
   .ts-vh button{padding:2px 9px;font-size:11.5px;white-space:nowrap;flex:none}
   .ts-part{border:1px solid var(--border);border-radius:8px;background:var(--panel);margin-bottom:10px;overflow:hidden}
   .ts-part .msg{padding:14px}
@@ -1036,8 +1053,12 @@ async function copy(text, msg) {
 
 // ── Color mode: the menu sits in the Git toolbar. ──
 const THEME_STORE = 'gitmenorah-theme';
-const themeMode = () => ['light', 'dark'].includes(localStorage.getItem(THEME_STORE)) ? localStorage.getItem(THEME_STORE) : 'auto';
+// Trong app GitMenorah: app cha giữ lựa chọn (menu View, Settings) và báo xuống bằng 'menorah:theme'.
+const inApp = window.parent !== window;
+let appTheme = 'auto';
+const themeMode = () => { const m = inApp ? appTheme : localStorage.getItem(THEME_STORE); return ['light', 'dark'].includes(m) ? m : 'auto'; };
 function setTheme(m) {
+  if (inApp) return mnPost({ type: 'menorah:theme', mode: m });
   localStorage.setItem(THEME_STORE, m);
   applyTheme();
 }
@@ -1045,10 +1066,7 @@ window.onThemeChange = () => {
   edTheme();
   gkRenderBar();
   gtRetheme();
-  mnTheme();
 };
-// Trong app GitMenorah: báo chế độ lên app cha để Canvas cùng sáng / tối với tab Git.
-function mnTheme() { if (window.parent !== window) mnPost({ type: 'menorah:theme', mode: themeMode() }); }
 
 // ─── Tab Git ───────────────────────────────────────────────────────────────
 // Bố cục học từ GitKraken: thanh công cụ · thanh trái (nhánh, worktree, stash, submodule) ·
@@ -1247,6 +1265,8 @@ function gkWhen(sec) {
 const gkFull = (sec) => new Date(sec * 1000).toLocaleString('en-GB');
 const clock = (ms) => new Date(ms).toTimeString().slice(0, 8);
 const wtShort = (rel) => rel.replace(/^\.worktrees\//, '');
+// Toolbar label: a worktree outside the repository has an absolute `rel` — its folder name is enough there.
+const wtName = (rel) => (/^(\/|[A-Za-z]:[\\/])/.test(rel) ? rel.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || rel : wtShort(rel));
 // Worktree phụ: mặc định tạo sau cùng lên đầu; 'az' = theo tên. Cây chính luôn đứng trên cùng, không xếp.
 const gkSortedWts = (wts) => [...wts].sort(gitUi.wtSort === 'az'
   ? (a, b) => wtShort(a.rel).localeCompare(wtShort(b.rel), 'vi', { numeric: true })
@@ -1283,7 +1303,9 @@ async function gitLoadList(refresh) {
     const [list, g] = await Promise.all([api('/api/git/repos' + (refresh ? '?refresh=1' : '')), api('/api/git/groups')]);
     gitList = list; gitGroups = g.groups;
   } catch (e) { return gkEmpty(e.message); }
-  const r0 = gitSel && gitList.find((r) => r.id === gitSel.repo);
+  // ?git= nhận cả đường dẫn repo: id trùng tên (api, api-2) đổi được khi danh sách đổi.
+  const r0 = gitSel && (gitList.find((r) => r.id === gitSel.repo) || gitList.find((r) => r.dir === gitSel.repo || r.real === gitSel.repo));
+  if (r0) gitSel.repo = r0.id;
   if (!r0) gitSel = gitList[0] ? { repo: gitList[0].id, wt: '' } : null;
   else if (gitSel.wt && !r0.worktrees.some((w) => w.rel === gitSel.wt)) gitSel.wt = '';
   if (!gitSel) return gkEmpty('No git repositories found in this project.');
@@ -1521,7 +1543,7 @@ function gkRenderBar() {
       <button class="dd" id="gkRepoDd" title="${esc(r?.dir || '')}"><span class="lb">repo${r?.group ? ' · ' + esc(gitGroups.find((g) => g.id === r.group)?.name || '') : ''}</span>
         <span class="vl"><span>${esc(r?.label || 'Select repository')}</span>${ic('down')}</span></button>
       <span class="sep">›</span>
-      <button class="dd" id="gkBranchDd" ${d ? '' : 'disabled'}><span class="lb">${gitSel?.wt ? 'worktree · ' + esc(wtShort(gitSel.wt)) : 'branch'}</span>
+      <button class="dd" id="gkBranchDd" ${d ? '' : 'disabled'} title="${gitSel?.wt ? 'Worktree · ' + esc(gitSel.wt) : ''}"><span class="lb">${gitSel?.wt ? 'worktree · ' + esc(wtName(gitSel.wt)) : 'branch'}</span>
         <span class="vl"><span>${esc(s.branch || (s.detached ? 'detached HEAD' : '…'))}</span>${ic('down')}</span></button>
     </div>
     <div class="gk-tools">
@@ -2043,6 +2065,7 @@ if (window.parent !== window) {
       MN.agents = m.agents.filter((a) => a && typeof a.cwd === 'string').map((a) => ({ ...a, cwd: normPath(a.cwd) }));
       gkRenderAgents();
       mnLive();
+    } else if (m.type === 'menorah:theme') { appTheme = m.mode; gkRenderBar();
     } else if (m.type === 'menorah:side') { mnEnable(); mnSide(m.tab); if (gkIde() && m.tab === 'agents') exSide('agents'); }
     else if (m.type === 'menorah:dock') {
       MN.dock = typeof m.nodeId === 'string' ? m.nodeId : null;
@@ -2111,7 +2134,6 @@ if (window.parent !== window) {
   // Khung Chat của IDE (ngoài iframe) kẻ header cao đúng bằng thanh này.
   let barH = 0;
   new ResizeObserver(() => { const h = $('gkBar').getBoundingClientRect().height; if (h && h !== barH) mnPost({ type: 'menorah:bar-h', h: barH = h }); }).observe($('gkBar'));
-  mnTheme();
 }
 
 // ── Terminal ở khay dưới (chỉ trong GitMenorah) ──
@@ -2637,6 +2659,51 @@ function gkDiffHtml(text) {
   return out.join('');
 }
 
+// Trang web phủ kín cửa sổ, có thu phóng: ở thẻ Review trang bị ép giữa cây tệp và khung Chat.
+// Thu phóng = co giãn cả khung, nên ở 50% trang được dàn rộng gấp đôi.
+const wfBtn = (url, path) => `<button data-wfull="${esc(url)}" data-wfpath="${esc(path)}" title="Show the web page in the whole window">⤢ Full size</button>`;
+const WF_ZOOM = [25, 33, 50, 67, 75, 90, 100, 110, 125, 150, 175, 200, 250, 300];
+function wfOpen(url, path) {
+  const d = document.createElement('dialog');
+  d.className = 'wf';
+  d.setAttribute('aria-label', path);
+  d.innerHTML = `<div class="wf-h"><span class="t" title="${esc(path)}">${esc(path)}</span>
+      <button data-wf="-" title="Zoom out (−)">−</button><button data-wf="0" title="Back to 100% (0)">100%</button><button data-wf="+" title="Zoom in (+)">+</button>
+      <button data-wf="r" title="Load the page again (R)">Reload</button><button class="primary" data-wf="x" title="Close (Esc)">Close</button></div>
+    <div class="wf-b"><iframe src="${esc(url)}" title="${esc(path)}" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms allow-modals allow-downloads"></iframe></div>`;
+  const f = d.querySelector('iframe');
+  let i = WF_ZOOM.indexOf(100);
+  const act = (k) => {
+    if (k === 'x') return d.close();
+    if (k === 'r') { f.src = url; return; }
+    i = k === '0' ? WF_ZOOM.indexOf(100) : Math.max(0, Math.min(WF_ZOOM.length - 1, i + (k === '+' ? 1 : -1)));
+    const z = WF_ZOOM[i];
+    f.style.width = f.style.height = `${10000 / z}%`;
+    f.style.transform = z === 100 ? '' : `scale(${z / 100})`;
+    d.querySelector('[data-wf="0"]').textContent = `${z}%`;
+  };
+  d.addEventListener('click', (e) => { const b = e.target.closest('[data-wf]'); if (b) act(b.dataset.wf); });
+  // Phím không lọt xuống trang: Esc ở đây chỉ đóng khung này, không đóng luôn diff bên dưới. Nghe ở window:
+  // trên WebKit bấm nút không chuyển focus, nên phím có thể tới từ body chứ không từ dialog.
+  const onKey = (e) => {
+    e.stopPropagation();
+    if (e.key === 'Escape') { e.preventDefault(); return d.close(); }
+    const k = e.key === '=' ? '+' : e.key.toLowerCase();
+    if (!e.metaKey && !e.ctrlKey && !e.altKey && ['+', '-', '0', 'r'].includes(k)) { e.preventDefault(); act(k); }
+  };
+  window.addEventListener('keydown', onKey, true);
+  d.addEventListener('close', () => { window.removeEventListener('keydown', onKey, true); d.remove(); if (window.parent !== window) mnPost({ type: 'menorah:full', on: false }); });
+  document.body.append(d);
+  d.showModal();
+  d.querySelector('[data-wf="x"]').focus();
+  if (window.parent !== window) mnPost({ type: 'menorah:full', on: true });
+}
+// Bắt ở pha capture: nút nằm trong nhiều khung, mỗi khung có trình xử lý bấm riêng.
+document.addEventListener('click', (e) => {
+  const b = e.target.closest?.('[data-wfull]');
+  if (b) { e.preventDefault(); e.stopPropagation(); wfOpen(b.dataset.wfull, b.dataset.wfpath); }
+}, true);
+
 // Tệp .html xem được dạng trang web, đúng phiên bản đang mở: commit, index (staged) hay đĩa.
 function gkWebUrl(o) {
   if (!/\.html?$/i.test(o.path) || o.st === 'D' || o.data?.secret) return null;
@@ -2665,7 +2732,7 @@ function gkRenderDiff() {
   const head = `${ic('file')}<span class="t" title="${esc(o.path)}">${from ? esc(from) + ' → ' : ''}${esc(o.path)}</span>
       <span class="sub">${o.sha ? 'commit ' + o.sha.slice(0, 7) : o.staged ? 'staged' : 'unstaged'}</span>
       ${web ? `<div class="seg sm"><button data-dview="web" class="${asWeb ? 'active' : ''}" title="Render the file as a web page">Web</button><button data-dview="diff" class="${asWeb ? '' : 'active'}">Diff</button></div>
-      <button class="link" data-dact="openweb" title="Open the page in a new browser tab">${ic('ext')}</button>` : ''}${act}
+      ${wfBtn(web, o.path)}<button class="link" data-dact="openweb" title="Open the page in a new browser tab">${ic('ext')}</button>` : ''}${act}
       <button class="link" data-dact="close" title="Close (Esc)">${ic('x')}</button>`;
   // Trang web giữ nguyên khung khi chỉ đổi phần đầu (trạng thái stage, nút bận): dựng lại iframe là trang tải lại từ đầu.
   // Nội dung tệp đổi (o.webVer tăng ở gkLoadDiff) thì mới tải lại.
@@ -2867,7 +2934,7 @@ function exRenderAll() { exRenderSide(); exRenderMain(); exRenderLog(); }
 
 function exRenderSide() {
   const r = gitList.find((x) => x.id === gitSel?.repo);
-  $('exTitle').textContent = r ? `${r.label}${gitSel.wt ? ' · ' + wtShort(gitSel.wt) : ''}` : 'Explorer';
+  $('exTitle').textContent = r ? `${r.label}${gitSel.wt ? ' · ' + wtName(gitSel.wt) : ''}` : 'Explorer';
   $('exTitle').title = exRoot();
   $('exTerm').hidden = !MN.on;
   const el = $('exTree'), top = el.scrollTop;
@@ -3182,8 +3249,17 @@ function edDrop(t) {
 
 // ── Review (chế độ IDE): mọi thay đổi chưa commit xếp chồng như Cursor. All changes, hay Latest = các tệp
 // lượt gần nhất của agent ở khung Chat đã sửa. Đọc lại theo nhịp poll để thấy agent đang sửa.
-const REV = { scope: 'all', data: new Map(), shut: new Set(), seq: 0, html: '', ai: new Map() };
+const REV = { scope: 'all', data: new Map(), shut: new Set(), web: new Set(), seq: 0, html: '', ai: new Map() };
 const REV_MAX = 60;
+// Tệp .html trong các thẻ Review: Code (diff) | Web (trang thật, qua /git-view có CSP sandbox). REV.web = khoá thẻ đang xem Web.
+const rvHtml = (path, st) => /\.html?$/i.test(path) && st !== 'D';
+const rvSeg = (k) => `<div class="seg sm" data-rvweb>${[['', 'Code', 'The changed lines'], ['1', 'Web', 'Render the file as a web page']].map(([v, l, t]) => `<button data-rvas="${v}" class="${REV.web.has(k) === !!v ? 'active' : ''}" title="${t}">${l}</button>`).join('')}</div>`;
+// `ver`: đổi theo nội dung thì khung dựng lại, trang mới được tải.
+const rvFrame = (path, rev, ver = '') => {
+  let n = 0;
+  for (let i = 0; i < ver.length; i++) n = (n * 31 + ver.charCodeAt(i)) | 0;
+  return `<iframe class="rv-web" data-ver="${n}" src="${esc(exViewUrl(path, rev))}" title="${esc(path)}" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms allow-modals allow-downloads"></iframe>`;
+};
 const rvKey = (x) => `${x.staged ? 1 : 0}:${x.path}`;
 function rvEntries() {
   const all = [];
@@ -3227,8 +3303,10 @@ function exRenderReview(view) {
   const by = tlByPath();
   const cards = list.slice(0, REV_MAX).map((x) => {
     const k = rvKey(x), r = REV.data.get(k), [a, d] = count(r?.text), shut = REV.shut.has(k), i = x.path.lastIndexOf('/');
+    const html = rvHtml(x.path, x.st) && !x.secret && !r?.secret;
     A += a; D += d;
     const body = x.secret || r?.secret ? '<div class="msg secret">Secret file (.env, key, certificate…) — contents are not shown here.</div>'
+      : html && REV.web.has(k) ? rvFrame(x.path, x.staged ? 'index' : 'work', r?.text)
       : r?.err ? `<div class="msg">${esc(r.err)}</div>` : !r ? '<div class="msg">Loading…</div>'
       : !r.text.trim() ? '<div class="msg">No content changes (possibly a file mode change only).</div>'
       : gkDiffHtml(r.text) + (r.cut ? '<div class="gk-diff-cut">Diff too large — showing the first 400 KB.</div>' : '');
@@ -3239,7 +3317,7 @@ function exRenderReview(view) {
       <div class="rv-h" title="Click to fold">${ic('down', 'gk-tw' + (shut ? ' shut' : ''))}<span class="st ${esc(x.st)}">${esc(x.st)}</span>
         <span class="p" data-rvopen title="Open ${esc(x.path)} in a tab">${i >= 0 ? `<span class="d">${esc(x.path.slice(0, i + 1))}</span>` : ''}${esc(x.path.slice(i + 1))}</span>${
         gkTouched(x.path) ? `<span class="ai" title="Edited by the agent in the chat panel">${ic('sparkles')}</span>` : ''}${x.staged ? '<span class="chip">staged</span>' : ''}${tlChip(x.path, by)}
-        <span class="spacer"></span>${a || d ? `<span class="ad"><span class="a">+${a}</span> <span class="d">−${d}</span></span>` : ''}${acts}</div>
+        <span class="spacer"></span>${a || d ? `<span class="ad"><span class="a">+${a}</span> <span class="d">−${d}</span></span>` : ''}${html ? rvSeg(k) + wfBtn(exViewUrl(x.path, x.staged ? 'index' : 'work'), x.path) : ''}${acts}</div>
       <div class="rv-b">${body}</div></div>`;
   }).join('');
   const un = list.filter((x) => !x.staged && !x.secret), what = scope === 'latest' ? 'these' : 'all';
@@ -3527,12 +3605,12 @@ function tlHtml(nWork, pick) {
     <div class="tl-list${fp || ag ? ' focus' : ''}">${rows}${!TL.turns.length && f !== 'commits' && MN.on ? '<div class="tl-empty">Agent turns that edit files in this worktree show up here.</div>' : ''}</div></div>`;
 }
 // Khung tệp trong một mốc: như thẻ của Review, không có Stage/Discard; bấm tên tệp mở tab.
-function tlCard(k, path, st, chips, ad, body, attrs) {
+function tlCard(k, path, st, chips, ad, body, attrs, seg = '') {
   const shut = REV.shut.has(k), i = path.lastIndexOf('/');
   return `<div class="rv-file${shut ? ' shut' : ''}" data-rv="${esc(k)}" data-path="${esc(path)}" ${attrs}>
     <div class="rv-h" title="Click to fold">${ic('down', 'gk-tw' + (shut ? ' shut' : ''))}<span class="st ${esc(st)}">${esc(st)}</span>
       <span class="p" data-rvopen title="Open ${esc(path)} in a tab">${i >= 0 ? `<span class="d">${esc(path.slice(0, i + 1))}</span>` : ''}${esc(path.slice(i + 1))}</span>${chips}
-      <span class="spacer"></span>${ad}</div>
+      <span class="spacer"></span>${ad}${seg}</div>
     <div class="rv-b">${body}</div></div>`;
 }
 function tlTurnPane(t) {
@@ -3670,7 +3748,7 @@ function tsClick(b, e) {
     // Bấm đúp tệp trong worktree: mở hẳn ở một tab (trình soạn).
     if (e.detail > 1 && relOf(TS.sel)) return exOpen({ id: 'f:' + relOf(TS.sel), kind: 'file', path: relOf(TS.sel) }, true);
   } else if (k === 'dir' || k === 'grp' || k === 'sec') { const x = b.dataset.k; TS.shut.has(x) ? TS.shut.delete(x) : TS.shut.add(x); }
-  else if (k === 'mode') TS.mode = b.dataset.m === 'text' ? 'text' : 'diff';
+  else if (k === 'mode') TS.mode = ['text', 'web'].includes(b.dataset.m) ? b.dataset.m : 'diff';
   else if (k === 'open') return relOf(TS.sel) && exOpen({ id: 'f:' + relOf(TS.sel), kind: 'file', path: relOf(TS.sel) }, true);
   else if (k === 'reveal') return mnPost({ type: 'menorah:reveal', path: TS.sel });
   else if (k === 'copy') return copy(TS.sel, 'Path copied');
@@ -3709,29 +3787,31 @@ function tlSessionPane(id) {
   const g = list.find((x) => x.abs === TS.sel);
   const info = TS.info.get(g.abs), inWt = gkUnder(g.abs, root) && !(info?.repo && !info.inWt), rel = inWt ? g.abs.slice(root.length + 1) : '';
   const shown = inWt ? rel : info?.repo ? `${info.name}/${info.rel}` : g.abs, i = shown.lastIndexOf('/');
-  const seg = (m, l, t) => `<button data-ts="mode" data-m="${m}" class="${TS.mode === m ? 'active' : ''}" title="${t}">${l}</button>`;
+  const html = inWt && rvHtml(rel, g.st), mode = TS.mode === 'web' && !html ? 'diff' : TS.mode;   // Web chỉ có với tệp .html trong worktree
+  const seg = (m, l, t) => `<button data-ts="mode" data-m="${m}" class="${mode === m ? 'active' : ''}" title="${t}">${l}</button>`;
   const head = `<div class="ts-vh"><span class="st ${esc(g.st)}">${esc(g.st)}</span><span class="p" title="${esc(g.abs)}">${i >= 0 ? `<span class="d">${esc(shown.slice(0, i + 1))}</span>` : ''}${esc(shown.slice(i + 1))}</span>
     ${inWt && work.has(rel) ? '<span class="chip warn" title="This file still has uncommitted changes in the working tree">uncommitted</span>' : ''}${info?.link ? `<span class="chip" title="Reached through the symlink ${esc(info.link)} in this worktree">symlink</span>` : ''}${tlAd(g.add, g.del)}
-    <span style="flex:1"></span><div class="seg sm">${seg('diff', 'Changes', 'What this session changed in the file, turn by turn')}${seg('text', 'Content', 'The file as it is on disk now')}</div>
-    ${inWt ? '<button data-ts="open" title="Open the file in a tab">Open</button>' : ''}${MN.on ? '<button data-ts="reveal" title="Show the file in Finder / File Explorer">Reveal</button>' : ''}<button data-ts="copy" title="Copy the full path">Copy path</button></div>`;
-  const text = TS.mode === 'text', body = text ? tsContent(g) : g.parts.map(({ t, f }) =>
+    <span style="flex:1"></span><div class="seg sm">${seg('diff', 'Changes', 'What this session changed in the file, turn by turn')}${seg('text', 'Content', 'The file as it is on disk now')}${html ? seg('web', 'Web', 'Render the file on disk as a web page') : ''}</div>
+    ${html ? wfBtn(exViewUrl(rel), rel) : ''}${inWt ? '<button data-ts="open" title="Open the file in a tab">Open</button>' : ''}${MN.on ? '<button data-ts="reveal" title="Show the file in Finder / File Explorer">Reveal</button>' : ''}<button data-ts="copy" title="Copy the full path">Copy path</button></div>`;
+  const text = mode === 'text', web = mode === 'web', body = web ? rvFrame(rel, 'work', g.parts.map(({ f }) => `${f.add}-${f.del}`).join()) : text ? tsContent(g) : g.parts.map(({ t, f }) =>
     `<div class="ts-part"><div class="tl-sseg" data-tl="t:${esc(t.id)}" title="${esc(`See everything this turn changed\n${tlClip(t.prompt, 500)}`)}"><span class="tm">${esc(tlDay(t.ts))} ${tlHm(t.ts)}</span><span class="q">${esc(tlClip(t.prompt.trim().split('\n')[0] || '(no text)', 160))}</span>${tlAd(f.add | 0, f.del | 0)}</div>${tlFileBody(f)}</div>`).join('');
-  return bar + `<div class="ts-wrap">${side}<div class="ts-view">${head}<div class="ex-body ${text ? 'ts-text' : 'diff rv'}">${body}</div></div></div>`;
+  return bar + `<div class="ts-wrap">${side}<div class="ts-view">${head}<div class="ex-body ${web ? 'ts-web' : text ? 'ts-text' : 'diff rv'}">${body}</div></div></div>`;
 }
 function tlCommitPane(c) {
   const inf = TL.info?.at === c.h ? TL.info : null, files = inf?.files || [], by = tlByPath();
   let A = 0, D = 0;
   const cards = files.slice(0, TL_DIFFS).map((f) => {
-    const r = TL.data.get(c.h + ':' + f.path);
+    const r = TL.data.get(c.h + ':' + f.path), k = `tc:${c.h}:${f.path}`, html = rvHtml(f.path, (f.st || 'M')[0]) && !r?.secret;
     let a = 0, d = 0;
     for (const l of (r?.text || '').split('\n')) { if (l[0] === '+' && !l.startsWith('+++')) a++; else if (l[0] === '-' && !l.startsWith('---')) d++; }
     A += a; D += d;
     const body = r?.secret ? '<div class="msg secret">Secret file (.env, key, certificate…) — contents are not shown here.</div>'
+      : html && REV.web.has(k) ? rvFrame(f.path, c.h)
       : r?.err ? `<div class="msg">${esc(r.err)}</div>` : !r ? '<div class="msg">Loading…</div>'
       : !r.text.trim() ? '<div class="msg">No content changes (binary file or mode change).</div>'
       : gkDiffHtml(r.text) + (r.cut ? '<div class="gk-diff-cut">Diff too large — showing the first 400 KB.</div>' : '');
     const chips = (f.from ? `<span class="chip" title="Renamed">from ${esc(f.from)}</span>` : '') + tlChip(f.path, by);
-    return tlCard(`tc:${c.h}:${f.path}`, f.path, (f.st || 'M')[0], chips, tlAd(a, d), body, `data-tlsha="${esc(c.h)}"`);
+    return tlCard(k, f.path, (f.st || 'M')[0], chips, tlAd(a, d), body, `data-tlsha="${esc(c.h)}"`, html ? rvSeg(k) + wfBtn(exViewUrl(f.path, c.h), f.path) : '');
   }).join('');
   const bar = `<div class="ex-crumb rv-bar tl-bar"><button data-tl="now" title="Back to the uncommitted changes">← Now</button><span class="tl-nm">${esc(c.s || '(no message)')}</span>
     <span class="meta">${esc(c.a)} · ${esc(gkFull(c.t))} · ${inf ? tlFiles(files.length) : '…'} ${tlAd(A, D)}</span><span style="flex:1"></span>
@@ -4162,6 +4242,13 @@ $('gkEx').addEventListener('click', (e) => {
       if (c) return exOpen({ id: `d:${sha}:${p}`, kind: 'diff', sha, path: p, file: p, subject: c.s, author: c.a, when: c.t }, e.detail > 1);
       if (rf.hasAttribute('data-tlfile')) return exOpen({ id: 'f:' + p, kind: 'file', path: p }, e.detail > 1);
       return exOpenWork(p, rf.dataset.staged === '1', e.detail > 1);
+    }
+    if (e.target.closest('[data-rvweb]')) {
+      const w = e.target.closest('[data-rvas]'), k = rf.dataset.rv;
+      if (!w) return;
+      w.dataset.rvas ? REV.web.add(k) : REV.web.delete(k);
+      REV.shut.delete(k);
+      return exRenderMain(true);
     }
     if (e.target.closest('.rv-h')) {
       const k = rf.dataset.rv, shut = !REV.shut.has(k);

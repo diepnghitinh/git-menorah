@@ -123,8 +123,12 @@ GitMenorah treats worktrees as the default way to work, not an advanced trick.
 
 ## Central agent management
 
-- **Claude Code, Codex and plain terminals** as first-class nodes. `⌘T` for Claude Code, `⇧⌘T` for Codex, `⌥⌘T` for a shell.
-- **Agents view** (`⌘3`) lists every session across all your projects with its live status: running, waiting for input or done.
+- **Agents view** (`⌘1`), the home of the app. Every agent sits under Needs you, Working, Idle or Done with one plain state: Setting up, Working, Needs input, Needs review, Ready to merge, Merged, Stopped or Failed. The worktrees an agent creates in other sub projects, and its sub agents, are listed under it with their progress.
+- **New agent** (`⌘T`, `⇧⌘T` for Codex). Describe the task, pick the repository and the base branch. Each agent works in its own worktree and branch, so several can run in one repository without touching your checkout.
+- **Review before merge.** A checkpoint is saved after every turn. The Review tab shows what the agent changed against its base branch or in one turn; comment on lines, then Send back or Approve & merge. HTML files have a **Code | Web** switch that shows the page itself, and **Full size** opens it over the whole window with zoom.
+- **Plan usage and context.** The bottom of the Agents sidebar shows how much of your Claude plan is used in the current 5 hours and this week, and when each resets. Every Claude session shows its model, thinking on or off and context used and left. The numbers come from Claude Code's status line feed: no login token is read, no API is called, and a status line of your own is kept.
+- **Discard with Restore.** Discarding an agent removes its worktree and branch after showing the git commands; for 7 days Restore brings back the branch, the worktree and the uncommitted changes. **Clean** on an agent under Done removes its worktree and checkpoints and deletes it from the list for good.
+- **Claude Code, Codex and plain terminals** as canvas nodes too (`⌥⌘T` for a shell).
 - **Notch indicator (macOS).** Running and waiting agents appear around the MacBook notch. Click one to jump straight to it.
 - **Chat panel.** Read an agent's conversation as clean messages, including tool calls such as `Bash · npm test`, and reply from a normal text box.
 - **Sub-agent strip.** Follow the sub-agents a session spawns, with their steps and when they finish.
@@ -143,6 +147,10 @@ menorah-context terminal --node "Build"    # what a linked terminal printed
 ```
 
 GitMenorah also installs a matching skill, so agents learn to use the command on their own. The command only listens on `127.0.0.1` and requires a per-session token.
+
+### Dark mode
+
+Choose **System**, **Light** or **Dark** in **View → Appearance**, in **Settings… → Appearance**, or with the button in the Git toolbar. It applies to every window at once. Agent terminals are dark in both.
 
 ### Resource limits
 
@@ -177,6 +185,7 @@ Typing into an agent's terminal means running commands on your machine, so acces
 
 - **Infinite, zoomable workspace** with a minimap. `⌘0` fits everything on screen.
 - **Tabs per project.** The top bar reads like a breadcrumb: **project ▾ / tab 1 · tab 2**. Click the project to switch to another one or open a new folder. Each tab is its own canvas, and the **+** opens a tab on a folder, on a repository you already have, or on a fresh clone.
+- **Select several nodes.** `⇧` + drag on the background, or `⇧` + click title bars. Drag one to move them all, or press `Delete` to close them after a single confirmation.
 - **Notes** sit next to the agents they describe and can be shared with them through wires.
 - **Images, Figma style.** Paste (`⌘V`) or drop an image onto the canvas, drag it around, resize it from any corner with its aspect ratio kept (`⇧` for free), and drop it onto a terminal to hand it to the agent.
 - **Layouts persist.** Close the app and your canvas, wires and sessions are where you left them.
@@ -186,7 +195,9 @@ Typing into an agent's terminal means running commands on your machine, so acces
 
 ## Accounts
 
-Open **GitMenorah → Accounts…** (or **Settings… → Accounts**) to sign in to GitHub, GitHub Enterprise, GitLab, Bitbucket Cloud or any other git host with a personal access token, as in Sourcetree. GitMenorah checks the token with the provider, then hands it to git's credential helper (macOS Keychain or Git Credential Manager). Fetch, pull, push and clone then work without password prompts, in the app and in your own terminals. GitMenorah stores no copy of the token.
+Open **GitMenorah → Accounts…** (or **Settings… → Accounts**) to sign in to GitHub, GitHub Enterprise, GitLab, Bitbucket Cloud or any other git host with a personal access token, as in Sourcetree. GitMenorah checks the token with the provider, then hands it to git's credential helper (macOS Keychain or Git Credential Manager). Fetch, pull, push and clone then work without password prompts. GitMenorah stores no copy of the token.
+
+In the app, the account is used for every repository on its host, including SSH remotes such as `git@github.com:owner/repo.git`: that one command goes over HTTPS and the repository's own config is not changed. If the account has no access, the next account on that host is tried, then your SSH key. Remotes that already name a user (`https://user@host/…`) and hosts that are aliases in `~/.ssh/config` are left alone. In your own terminals, HTTPS remotes use the token and SSH remotes use your SSH key.
 
 - **GitHub:** a classic token with `repo` and `read:org` (add `workflow` to push Actions files), or a fine-grained token with Contents read and write.
 - **GitLab:** `read_api`, `read_repository`, `write_repository`.
@@ -196,9 +207,12 @@ Open **GitMenorah → Accounts…** (or **Settings… → Accounts**) to sign in
 
 ## Under the hood
 
-- **Electron** shell for the window, canvas and Git UI.
-- **menorah-agentd**, a small Go sidecar that runs every terminal (PTY on macOS, ConPTY on Windows), reads agent transcripts, enforces resource limits and serves `menorah-context`. It idles at about 6 MB of RAM. If it crashes, it restarts within a second and restores your limits and wiring.
-- **Inference Router proxy** inside the app, on `127.0.0.1` with a per-install token. Usage statistics live in a local SQLite database.
+- **One native process, written in Rust** (GitMenorah 2.0). A [Tauri](https://tauri.app) shell hosts the window, canvas and Git UI; the rest are crates in `tools/git-desktop/rust/crates/`:
+  - `menorah-git`: the Git server behind the Git and Review pages, on `127.0.0.1` only.
+  - `menorah-agentd`: runs every terminal (PTY on macOS, ConPTY on Windows), reads agent transcripts, receives the Claude Code hooks that drive agent states, enforces resource limits and serves `menorah-context`.
+  - `menorah-hub`: the Inference Router proxy, on `127.0.0.1` with a per-install token. Usage statistics live in a local SQLite database; provider API keys live in the system keychain.
+  - `menorah-remote`: remote access from your phone.
+- The 1.x sources (Electron shell `tools/git-desktop/main.cjs`, Node Git server `tools/git-server.mjs`, Go sidecar `tools/git-desktop/agentd/`) are still in the repository.
 - **Local first.** No GitMenorah cloud and no GitMenorah account. Everything runs on your machine against your own repositories and your own Claude Code / Codex installs. Requests only go to the endpoints you already use and to providers you add yourself.
 
 ---
@@ -211,20 +225,22 @@ Grab the latest `.dmg` (macOS) or `.zip` (Windows) from the [Releases page](http
 
 ### Requirements (build from source)
 
-- macOS (Apple Silicon or Intel) or Windows x64
-- Node.js 20+ and npm
-- Go 1.22+ (to build `menorah-agentd`; no cgo needed)
+- macOS (Apple Silicon or Intel). The Windows x64 build of 2.0 is written (ConPTY, Credential Manager) but has not been compiled or tested yet.
+- A recent stable Rust toolchain (`cargo`)
+- Node.js 20+ and npm (only to fetch the terminal and editor scripts the UI loads)
 - [Claude Code](https://docs.anthropic.com/en/docs/claude-code) and/or [Codex](https://github.com/openai/codex) installed for agent nodes
 
 ### Run from source
 
 ```sh
 cd tools/git-desktop
-npm ci
-npm start        # builds bin/menorah-agentd first, then opens the app
+npm ci                                              # xterm + Monaco for the UI
+cargo run --manifest-path rust/desktop/Cargo.toml   # builds and opens the app
 ```
 
-`npm run agentd` rebuilds only the sidecar (macOS / Linux).
+Quit GitMenorah 1.x first: both versions use the same data folder. To try a build without touching your data, point it somewhere else with `MENORAH_USER_DATA=<folder>` and `GITMENORAH_CONF=<file>`.
+
+The 1.x Electron app still starts with `npm start` (needs Go 1.22+ for `menorah-agentd`).
 
 ### Git page in a browser
 
@@ -239,11 +255,11 @@ Repositories and project groups are saved in `~/.config/gitmenorah/git.json`, sh
 ### Build installers
 
 ```sh
-tools/build-git.sh --platform=macosx --arch=universal   # .dmg, Intel + Apple Silicon
-tools/build-git.sh --platform=windows                   # .zip for Windows x64
+tools/build-rust.sh --platform=macosx     # GitMenorah.app, .zip and .dmg for this Mac's CPU
+tools/build-rust.sh --platform=windows    # folder with GitMenorah.exe (run it on Windows; untested)
 ```
 
-Output goes to `tools/git-desktop/dist/`. Windows builds can be produced on a Mac.
+Output goes to `tools/git-desktop/dist/`. `tools/build-git.sh` still builds the 1.x Electron installers.
 
 ---
 
@@ -251,13 +267,17 @@ Output goes to `tools/git-desktop/dist/`. Windows builds can be produced on a Ma
 
 | Action | macOS | Windows |
 |---|---|---|
-| Project · Git | `⌘1` | `Ctrl+1` |
-| Canvas | `⌘2` | `Ctrl+2` |
-| Agents | `⌘3` | `Ctrl+3` |
-| New Claude Code | `⌘T` | `Ctrl+T` |
-| New Codex | `⇧⌘T` | `Ctrl+Shift+T` |
+| Agents | `⌘1` | `Ctrl+1` |
+| Git | `⌘2` | `Ctrl+2` |
+| Canvas | `⌘3` | `Ctrl+3` |
+| New agent | `⌘T` | `Ctrl+T` |
+| New Codex agent | `⇧⌘T` | `Ctrl+Shift+T` |
+| Toggle sidebar | `⌘B` | `Ctrl+B` |
+| Toggle chat | `⌘J` | `Ctrl+J` |
 | New terminal | `⌥⌘T` | `Ctrl+Alt+T` |
 | Fit canvas | `⌘0` | `Ctrl+0` |
+| Select nodes on the canvas | `⇧` + drag / click | `Shift` + drag / click |
+| Close selected nodes | `Delete` | `Delete` |
 | New window | `⌘N` | `Ctrl+N` |
 | Add repository | `⌘O` | `Ctrl+O` |
 | Add project folder | `⇧⌘O` | `Ctrl+Shift+O` |

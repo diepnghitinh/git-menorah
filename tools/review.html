@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- Same-origin files only: no inline script, no CDN. Styles set from script (element.style) need 'unsafe-inline'. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Review</title>
+<link rel="icon" href="data:,">
+<script src="ui/theme.js"></script>
+<link rel="stylesheet" href="ui/tokens.css">
+<link rel="stylesheet" href="ui/review.css">
+<script type="module" src="ui/review.js"></script>
+</head>
+<body>
+<div class="bar" id="bar" role="toolbar" aria-label="Review">
+  <button type="button" class="sel" id="scope" aria-haspopup="menu">Scope</button>
+  <span class="seg" id="mode" role="group" aria-label="Diff layout">
+    <button type="button" data-mode="unified" aria-pressed="true" class="on">Unified</button><button type="button" data-mode="split" aria-pressed="false">Split</button>
+  </span>
+  <button type="button" class="sel" id="filter" aria-haspopup="menu">Filter</button>
+  <button type="button" class="sel" id="follow" aria-pressed="false" title="Scroll to the file the agent has just edited" hidden>Follow</button>
+  <button type="button" class="ghost" id="refresh" title="Read the changes again">Refresh</button>
+  <span class="sp"></span>
+  <span class="muted" id="viewed-text" aria-live="polite"></span>
+  <span class="prog" aria-hidden="true"><i id="prog"></i></span>
+  <button type="button" class="ghost" id="keys" title="Keyboard shortcuts · J / K file · V viewed · C comment"><span class="kbd">?</span></button>
+</div>
+<div id="banner"></div>
+<div class="body">
+  <nav id="files" aria-label="Changed files">
+    <div class="search"><input type="text" id="q" placeholder="Filter files" aria-label="Filter files by name" autocomplete="off" spellcheck="false"></div>
+    <div id="tree"></div>
+    <div id="general">
+      <label for="gen">General feedback</label>
+      <textarea id="gen" placeholder="Feedback that is not about one line. One item per line."></textarea>
+      <div class="acts">
+        <button type="button" id="send">Send back</button>
+        <button type="button" id="approve" class="primary">Approve &amp; merge</button>
+      </div>
+    </div>
+  </nav>
+  <main id="diff" tabindex="-1" aria-label="Changes">
+    <section class="card" id="summary" aria-label="Summary"></section>
+    <div id="empty" hidden></div>
+  </main>
+</div>
+<noscript>The Review page needs JavaScript.</noscript>
+</body>
+</html>

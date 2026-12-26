@@ -1,0 +1,30 @@
+[package]
+name = "menorah-agentd"
+version = "0.1.0"
+edition = "2021"
+description = "GitMenorah agent daemon: PTY sessions, transcripts, limits, context gate, turn events"
+publish = false
+
+# Crate đứng riêng cho tới khi gộp vào workspace chung.
+[workspace]
+
+[lib]
+name = "menorah_agentd"
+path = "src/lib.rs"
+
+[[bin]]
+name = "menorah-agentd"
+path = "src/main.rs"
+
+[dependencies]
+getrandom = "0.3"
+portable-pty = "0.9"
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["raw_value"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_SystemInformation"] }

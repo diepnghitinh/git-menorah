@@ -4,6 +4,144 @@ GitMenorah: changelog
 Newest release first.
 
 
+2.0.0 (2026-12-25)
+------------------
+
+New
+- Agents view (⌘1), the new home of the app. The sidebar lists every agent
+  under Needs you, Working, Idle and Done, each with one plain state: Setting
+  up, Working, Needs input, Needs review, Ready to merge, Merged, Stopped or
+  Failed. The rail badge counts the agents that wait for you.
+- Under each agent the sidebar lists what it works on. An agent started in
+  one repository can create several worktrees in several sub projects: each
+  is a row with its repository and branch, and sub agents are nested under
+  the place they work in with their state and latest step. Click a worktree
+  to open it in the Git view, or a sub agent to read its transcript in the
+  Chat column. A line under the agent counts them and folds the list.
+- Review an HTML file as Code or as the web page it is. The switch is on the
+  file's header in the Review tab (key W), and in the Git view's Review list,
+  a commit's files and an agent's session. The page is shown with its styles,
+  images and scripts, kept apart from the app. In the Review tab a deleted
+  file shows the page before the change.
+- Full size on an HTML file (key Z in the Review tab) shows the page in the
+  whole window, over the sidebar and the Chat column, with zoom from 25% to
+  300% and Reload. Esc or Close goes back to the review.
+- New agent (⌘T). Describe the task, pick the repository, the base branch,
+  Claude or Codex and the model. The agent gets its own worktree under
+  .worktrees/ and its own branch, so several agents can work in one
+  repository without touching your checkout or each other.
+- A project folder with many repositories: on Auto, Claude reads your task,
+  chooses the repository it belongs to and tells you which one and why. When
+  the task gives no clue it asks instead of guessing. You can also choose
+  one yourself: they are listed by project and by their place in it
+  (backend/api), and the dialog shows where the worktree will be.
+  Repositories with the same name in two projects are no longer mixed up.
+- The state of a Claude agent comes from Claude Code hooks instead of
+  guessing from the terminal. The hooks are only passed to the sessions
+  GitMenorah opens; your own ~/.claude/settings.json is not changed.
+- A checkpoint is saved after every turn that changed files, and the agent
+  moves to Needs review. Checkpoints are local refs and are never pushed.
+- Review tab. Everything the agent changed against its base branch, or only
+  one turn, unified or split. Mark files as viewed, comment on lines, edit a
+  file, discard a hunk, then Send back (your comments go to the agent as its
+  next message, and the round number goes up) or Approve & merge.
+- The Review toolbar (scope, layout, filter, follow, viewed files) is in the
+  tab row next to Chat, so the changes start right under the tabs.
+- Terminal and Chat for the selected agent sit next to Review; ⌘J shows or
+  hides Chat, ⌘B the sidebar. A stopped agent resumes in the same
+  conversation.
+- Discard agent removes the worktree and the branch after showing the exact
+  git commands. A checkpoint is saved first, and the agent stays under Done
+  for 7 days with a Restore button that brings back the branch, the worktree
+  and the uncommitted changes.
+- Clean, in red on every agent under Done: removes its worktree and saved
+  checkpoints and deletes the agent from the list for good. The commands and
+  what would be lost are shown first, and uncommitted files need a tick. A
+  branch with commits found nowhere else is kept.
+- Usage of your Claude plan at the bottom of the Agents sidebar: the 5-hour
+  window and the week, in percent, with the time each one resets. Shown for
+  sessions signed in with a Claude plan, after the first reply.
+- Model, thinking on or off, and context (116k / 200k, used and left) for a
+  Claude session: in the header of its agent, in the Chat bar and as a
+  percentage on its canvas node. Hover for the exact numbers.
+- These numbers come from Claude Code itself: GitMenorah reads no login token
+  and calls no API for them, and nothing is printed in the console. If you
+  have your own Claude Code status line it is kept, and that session shows
+  only the context size read from its transcript.
+- Archive, for an agent that is merged or no longer needed: the worktree is
+  removed, and the branch if it is merged. The commands and what would be
+  lost are shown first; the agent stays under Done with its conversation.
+- Show on canvas puts an agent on the Canvas as a terminal node with its
+  state pill.
+- The Files tab opens the agent's worktree in the Git view or in Finder.
+- Canvas: select several nodes at once. Hold Shift and drag on the
+  background, or Shift-click title bars. Drag any selected node to move them
+  all; Delete (or Close in the toolbar) closes them after one confirmation
+  that says how many running sessions will be stopped.
+- Dark mode can be chosen from anywhere: View > Appearance, or Settings >
+  Appearance, with System, Light and Dark. The button in the Git toolbar is
+  still there. The choice applies to every open window at once.
+
+Fixed
+- The window kept coming to the front while you worked in another app. Each
+  Claude Code hook and status line update started a second GitMenorah, which
+  brought the open window forward. They now only report to the app and exit,
+  so agent states and plan usage are received as well.
+- Approve & merge was refused ("Cannot run") whenever the base branch had any
+  uncommitted file. It is now refused only when the merge changes the same
+  file, or when files are staged there; other files stay as they are, and the
+  dialog names them.
+- The node_modules link that GitMenorah makes in a new worktree could be
+  committed with the agent's work when .gitignore says "node_modules/", which
+  does not match a link. After the merge the main checkout always had an
+  uncommitted file, so every later merge was refused. The link is now listed
+  in .git/info/exclude, also for worktrees that already exist.
+- The chosen color theme could go back to System after a restart, when the
+  Git server had to use another port. The app now keeps the choice itself.
+- The Codex mark in the agent chat panel was hard to see in dark mode.
+- A screenshot dragged from the macOS preview (the thumbnail in the screen
+  corner) arrived as a file that no longer existed: macOS removes it moments
+  after the drop. It is now copied while the drag is still over the window.
+- The Git toolbar grew taller when the worktree lives outside the repository:
+  its whole path was shown and wrapped. It now shows the folder name on one
+  line, with the path in the tooltip.
+
+Changed
+- The app is rebuilt in Rust. The window, the Git server, the terminal
+  service, the Inference Router proxy and remote access now run in one
+  native process: no Electron, no Node.js and no separate menorah-agentd
+  sidecar at run time. Projects, canvases and settings of 1.x are read from
+  the same folders.
+- The rail is now Agents (⌘1), Git (⌘2), Canvas (⌘3), then AI Hub and
+  Plugins.
+- A signed-in account is now used for every repository on its host. Fetch,
+  pull, push and clone of an SSH remote (git@github.com:owner/repo.git) used
+  to ignore the account and take the machine's default SSH key; they now go
+  over HTTPS with the account, without changing the repository's config. If
+  the account has no access, your SSH key is tried as before.
+- The project menu and the + (new tab) menu of the Canvas are rebuilt. With
+  many projects the old project menu ran past the bottom of the window and
+  could not scroll. Now one search box on top finds projects and
+  repositories, repositories are folded under their project, each row is one
+  line with the folder that holds it, and Open Folder stays in view. Use
+  the arrow keys, Enter and Esc.
+- Provider API keys are kept in the system keychain. Keys saved by 1.x
+  cannot be read from there: enter them again in AI Hub > Providers (those
+  providers show "no key" until you do).
+
+Notes
+- Quit GitMenorah 1.x before opening 2.0: both use the same data folder.
+- The first agent in a repository that Claude Code has not seen stops at
+  Claude's "Trust this repository?" question. Answer it in the Terminal tab.
+- Not in this release yet: browsing files inside the Files tab of an agent
+  (it links to the Git view and the folder instead), running a repository's
+  setup / check command after the worktree is made, and state hooks for
+  Codex agents, which are untested.
+- The Windows build of the Rust app has not been tested.
+- Build with tools/build-rust.sh. The 1.x Electron sources and
+  tools/build-git.sh are still in the repository.
+
+
 1.1.0 (2026-10-29)
 ------------------
 

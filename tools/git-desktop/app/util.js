@@ -144,20 +144,84 @@ const isImage = (p) => /\.(png|jpe?g|gif|webp|bmp)$/i.test(p || '');
 
 // Tệp từ một sự kiện thả: tệp thật (có đường dẫn), ảnh kéo từ ô Ảnh vừa chụp (kiểu riêng),
 // hoặc dữ liệu không có đường dẫn (ảnh kéo từ trình duyệt) → ghi vào uploads/.
-async function droppedPaths(dt) {
+//
+// The Rust shell cannot map a File to its path (pathOf returns ''), so there the native side is
+// asked for the paths of the drag / the clipboard (kind: 'drag' | 'clipboard'). Everything the
+// event offers is read first: a DataTransfer is empty once the handler has awaited.
+// realOnly (Rust shell only): never write bytes to uploads/ — for a paste that also carries text,
+// where the caller pastes the text when no real file turns up.
+//
+// macOS removes a screenshot preview (the thumbnail in the screen corner) moments after it is
+// dropped — by the time the drop has asked the native side for the path, the file can be gone.
+// So the Rust shell is told while the drag still hovers over the window: it copies such files to
+// uploads/ right then, and the drop gets that copy. `hovered` is what the last look returned,
+// for a drop whose pasteboard no longer resolves to a file.
+const hovered = { at: 0, paths: [] };
+if (typeof window.menorah?.nativePaths === 'function') {
+  let asked = 0;
+  const look = (e) => {
+    const now = Date.now();
+    if (now - asked < 400 || ![...(e.dataTransfer?.types || [])].includes('Files')) return;
+    asked = now;
+    window.menorah.nativePaths('hover').then((p) => {
+      if (Array.isArray(p) && p.length) { hovered.at = Date.now(); hovered.paths = p; }
+    }).catch(() => {});
+  };
+  document.addEventListener('dragenter', look, true);
+  document.addEventListener('dragover', look, true);
+}
+
+async function droppedPaths(dt, kind = 'drag', realOnly = false) {
   const own = dt.getData('application/x-menorah-path');
   if (own) return [own];
+  const files = [...(dt.files || [])];
+  const uris = (dt.getData('text/uri-list') || '').split('\n').map((l) => l.trim()).filter((l) => l.startsWith('file://'));
+  const fromUri = (u) => decodeURIComponent(new URL(u).pathname);
+  const save = async (f) => {
+    let bytes;
+    try { bytes = new Uint8Array(await f.arrayBuffer()); }
+    catch { throw new Error(`Could not read ${f.name || 'the dropped file'} — it was removed before the app got to it. Drop it again.`); }
+    return window.menorah.saveFile(bytes, f.name || 'dropped.png');
+  };
   const out = [];
-  for (const f of dt.files || []) {
+  if (typeof window.menorah.nativePaths === 'function') {
+    const plain = kind === 'drag' ? dt.getData('text/plain') || '' : '';
+    if (files.length || uris.length) {
+      let real = [];
+      try { real = await window.menorah.nativePaths(kind); } catch {}
+      real = (Array.isArray(real) ? real : []).filter((p) => typeof p === 'string' && p);
+      if (kind === 'drag') {
+        if (!real.length && files.length && Date.now() - hovered.at < 3000) real = hovered.paths;
+        hovered.at = 0;
+      }
+      if (real.length) return window.menorah.stash(real);
+    }
+    for (const u of uris) { try { out.push(fromUri(u)); } catch {} }
+    // A drag whose text is nothing but absolute paths (some file managers offer only that).
+    const lines = plain.split('\n').map((l) => l.trim()).filter(Boolean);
+    if (!out.length && files.length && lines.length && lines.every((l) => /^(\/|[A-Za-z]:[\\/])/.test(l))) out.push(...lines);
+    if (!out.length && !realOnly) for (const f of files) if (f.size) out.push(await save(f));
+    return out.length ? window.menorah.stash(out) : [];
+  }
+  for (const f of files) {
     const p = window.menorah.pathOf(f);
     if (p) out.push(p);
-    else if (f.size) out.push(await window.menorah.saveFile(new Uint8Array(await f.arrayBuffer()), f.name || 'dropped.png'));
+    else if (f.size) out.push(await save(f));
   }
-  if (!out.length) {
-    const uri = (dt.getData('text/uri-list') || '').split('\n').find((l) => l.startsWith('file://'));
-    if (uri) out.push(decodeURIComponent(new URL(uri.trim()).pathname));
-  }
+  if (!out.length && uris.length) out.push(fromUri(uris[0]));
   return out.length ? window.menorah.stash(out) : [];
+}
+
+// A paste the caller has to handle itself (files, an image) → { text, realOnly, any }; null = plain
+// text, leave it to the default paste. Electron: exactly the old rule (text wins unless a real file
+// is on the clipboard). Rust shell: a File has no path, so a paste with both files and text is
+// taken over — real paths win (droppedPaths with realOnly), otherwise the caller inserts `text`.
+function pasteIntent(dt) {
+  const native = typeof window.menorah.nativePaths === 'function';
+  const hasText = dt.types.includes('text/plain');
+  const real = [...dt.files].some((f) => window.menorah.pathOf(f));
+  if (hasText && !real && !(native && dt.files.length)) return null;
+  return { text: native && hasText ? dt.getData('text/plain') : '', realOnly: native && hasText && !real, any: dt.files.length > 0 };
 }
 
 function timeAgo(ms) {

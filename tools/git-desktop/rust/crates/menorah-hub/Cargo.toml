@@ -1,0 +1,28 @@
+[package]
+name = "menorah-hub"
+version = "0.1.0"
+edition = "2021"
+description = "GitMenorah AI Hub: AI providers and the local Inference Router proxy for Claude Code"
+publish = false
+
+# Crate đứng riêng cho tới khi gộp vào workspace chung.
+[workspace]
+
+[dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "net", "sync", "time", "process", "io-util", "macros"] }
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "json"] }
+rusqlite = { version = "0.40", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+# preserve_order: config.json và settings.json giữ đúng thứ tự khóa như JSON.stringify của bản Node.
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+sha2 = "0.10"
+getrandom = "0.3"
+# Chỉ để tính nửa đêm giờ địa phương (hub-usage) trên cả macOS lẫn Windows.
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+keyring = "4"
+
+[dev-dependencies]
+tempfile = "3"

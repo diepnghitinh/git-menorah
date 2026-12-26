@@ -158,13 +158,16 @@ function renderPeek(it) {
 (async () => {
   const island = $('#island');
   // Chuột ở lại OPEN_DELAY_MS mới mở, ra trước đó thì thôi. Đang mở thì quay lại kịp là giữ nguyên.
-  island.addEventListener('mouseenter', () => {
+  const enter = () => {
     clearTimeout(N.leaveT);
     if (N.hover) return;
     clearTimeout(N.enterT);
     N.enterT = setTimeout(() => { N.hover = true; update(); }, OPEN_DELAY_MS);
-  });
-  island.addEventListener('mouseleave', () => { clearTimeout(N.enterT); clearTimeout(N.leaveT); N.leaveT = setTimeout(() => { N.hover = false; update(); }, 350); });
+  };
+  const leave = () => { clearTimeout(N.enterT); clearTimeout(N.leaveT); N.leaveT = setTimeout(() => { N.hover = false; update(); }, 350); };
+  // Bản Rust: lõi theo dõi con trỏ (WebKit không báo chuột cho cửa sổ không phải key window).
+  if (window.notch.onHover) window.notch.onHover((on) => (on ? enter() : leave()));
+  else { island.addEventListener('mouseenter', enter); island.addEventListener('mouseleave', leave); }
   // ⌘+ / ⌘− ở cửa sổ chính đổi cỡ viewport ở đây. Chính app đổi cỡ cửa sổ cũng ra resize,
   // nên chỉ đo lại khi mức zoom thật sự đổi.
   let z = 0;
@@ -178,6 +181,9 @@ function renderPeek(it) {
   unzoom();
   window.addEventListener('resize', unzoom);
   window.notch.onGeo(applyGeo);
+  // Bản Rust: WebKit đóng băng timer của trang khi cửa sổ ẩn, nên lõi tự hiện viên đen lúc có phiên
+  // mới rồi gọi vào đây. Quên chế độ đã gửi để trang luôn báo lại chế độ đúng (kể cả hidden).
+  window.notch.onWake?.(() => { N.sent = ''; poll(); });
   applyGeo(await window.notch.geo());
   await poll();
   setInterval(poll, 1500);

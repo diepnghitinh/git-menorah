@@ -1,0 +1,377 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GitMenorah 2.0 · mockup</title>
+<!-- Mockup tĩnh cho bản thiết kế (docs/redesign). Không phải code của app.
+     Chọn màn bằng thanh dưới cùng hoặc #review | #new | #sendback | #merge; thêm ?theme=dark để xem nền tối. -->
+<style>
+:root {
+  --bg:#f6f7f9; --panel:#fff; --border:#e3e6eb; --border-strong:#cfd4dc;
+  --text:#1b2330; --muted:#5d6878; --faint:#8a94a3;
+  --accent:#1f6feb; --accent-soft:#e8f0fe; --accent-hover:#185ccc;
+  --ok:#1a7f4b; --ok-soft:#e6f4ec; --warn:#a66a00; --warn-soft:#fdf3e1;
+  --danger:#c62f3a; --danger-soft:#fdecee;
+  --hover:#f4f6f9; --sunken:#f3f5f8; --chip:#eef0f3; --line:#eef0f3;
+  --add:#e6f4ec; --add-w:#b4e2c6; --del:#fdecee; --del-w:#f6bcc1;
+  --claude:#d97757; --rail-bg:#1f2329; --rail-fg:#8b929c;
+  --k:#8250df; --s:#0a6b3d; --f:#1f6feb; --c:#8a94a3;
+  --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+}
+:root.dark {
+  --bg:#0f1318; --panel:#161b22; --border:#2a313b; --border-strong:#3a424e;
+  --text:#e3e8ef; --muted:#9aa5b4; --faint:#6f7a89;
+  --accent:#4c8dff; --accent-soft:#1a2a45; --accent-hover:#6aa1ff;
+  --ok:#4cc38a; --ok-soft:#14301f; --warn:#e0a83a; --warn-soft:#33270f;
+  --danger:#f2707a; --danger-soft:#3a1a1e;
+  --hover:#1f2630; --sunken:#1c222a; --chip:#222932; --line:#222932;
+  --add:#14301f; --add-w:#1f5a3a; --del:#3a1a1e; --del-w:#6b2a31;
+  --rail-bg:#0b0e12; --k:#c297ff; --s:#7ee0a8; --f:#79b0ff; --c:#6f7a89;
+}
+* { box-sizing:border-box; }
+html,body { margin:0; height:100%; overflow:hidden; }
+body { background:var(--bg); color:var(--text); font:13px/1.45 var(--sans); -webkit-font-smoothing:antialiased; display:flex; }
+button { font:inherit; font-size:12.5px; color:var(--text); background:var(--panel); border:1px solid var(--border-strong); border-radius:8px; height:28px; padding:0 10px; display:inline-flex; align-items:center; gap:6px; white-space:nowrap; cursor:pointer; }
+button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+button.ghost { background:transparent; border-color:transparent; color:var(--muted); }
+.mono { font-family:var(--mono); font-size:12px; }
+.muted { color:var(--muted); } .faint { color:var(--faint); }
+.kbd { font:11px var(--mono); padding:1px 5px; border:1px solid var(--border-strong); border-radius:5px; color:var(--muted); background:var(--panel); }
+button.primary .kbd { background:transparent; border-color:rgba(255,255,255,.45); color:#fff; }
+
+/* rail */
+#rail { width:72px; background:var(--rail-bg); color:var(--rail-fg); display:flex; flex-direction:column; align-items:center; padding:44px 0 12px; gap:6px; flex:none; }
+.rb { width:56px; padding:8px 0 6px; border-radius:10px; text-align:center; font-size:10.5px; position:relative; }
+.rb.on { background:rgba(255,255,255,.1); color:#fff; }
+.rb i { display:block; width:18px; height:18px; margin:0 auto 4px; border:1.8px solid currentColor; border-radius:5px; }
+.rb .bd { position:absolute; top:3px; right:8px; background:var(--accent); color:#fff; font-size:10px; font-weight:600; border-radius:9px; padding:0 5px; }
+.fill { flex:1; }
+
+/* sidebar */
+#side { width:252px; background:var(--panel); border-right:1px solid var(--border); display:flex; flex-direction:column; flex:none; }
+.side-head { padding:12px 12px 8px; display:flex; flex-direction:column; gap:8px; }
+.side-head h1 { font-size:14px; margin:0; display:flex; justify-content:space-between; align-items:center; }
+.search { height:28px; border:1px solid var(--border-strong); border-radius:8px; padding:0 9px; display:flex; align-items:center; justify-content:space-between; color:var(--faint); font-size:12.5px; }
+.list { overflow:auto; padding:0 6px 10px; }
+.grp { font-size:10.5px; font-weight:600; letter-spacing:.05em; color:var(--faint); padding:10px 8px 4px; display:flex; justify-content:space-between; }
+.ag { padding:7px 8px; border-radius:8px; display:grid; grid-template-columns:20px 1fr auto; column-gap:8px; row-gap:1px; }
+.ag.on { background:var(--accent-soft); }
+.ag .mk { width:18px; height:18px; border-radius:5px; background:var(--claude); color:#fff; font-size:11px; font-weight:700; display:grid; place-items:center; margin-top:1px; }
+.ag .mk.x { background:var(--text); color:var(--panel); }
+.ag .t { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ag .tm { color:var(--faint); font-size:11.5px; }
+.ag .sub { grid-column:2 / 4; font-size:11.5px; color:var(--muted); display:flex; gap:6px; align-items:center; overflow:hidden; white-space:nowrap; }
+.st { display:inline-flex; align-items:center; gap:5px; font-weight:600; font-size:11.5px; }
+.st::before { content:""; width:7px; height:7px; border-radius:50%; background:currentColor; }
+.st.review { color:var(--accent); } .st.input { color:var(--warn); } .st.work { color:var(--ok); } .st.idle,.st.done { color:var(--faint); } .st.ready { color:var(--ok); }
+.pm { font-family:var(--mono); font-size:11px; } .pm b { color:var(--ok); font-weight:500; } .pm s { color:var(--danger); text-decoration:none; }
+
+/* main */
+#main { flex:1; min-width:0; display:flex; flex-direction:column; }
+.head { background:var(--panel); border-bottom:1px solid var(--border); padding:10px 16px 0; }
+.h1 { display:flex; align-items:center; gap:10px; }
+.h1 h2 { font-size:15px; margin:0; }
+.branch { font-family:var(--mono); font-size:11.5px; color:var(--muted); background:var(--chip); border-radius:6px; padding:2px 7px; }
+.h1 .sp { flex:1; }
+.h2 { color:var(--muted); font-size:12px; margin:3px 0 8px; display:flex; gap:8px; align-items:center; }
+.tabs { display:flex; gap:2px; align-items:flex-end; }
+.tab { padding:6px 12px; border-radius:8px 8px 0 0; color:var(--muted); font-weight:500; border:1px solid transparent; border-bottom:0; }
+.tab.on { color:var(--text); background:var(--bg); border-color:var(--border); margin-bottom:-1px; }
+.tab em { font-style:normal; background:var(--chip); border-radius:8px; padding:0 6px; font-size:11px; margin-left:4px; }
+.bar { display:flex; align-items:center; gap:10px; padding:8px 16px; border-bottom:1px solid var(--border); font-size:12.5px; }
+.sel { border:1px solid var(--border-strong); background:var(--panel); border-radius:8px; height:26px; padding:0 9px; display:inline-flex; align-items:center; gap:6px; }
+.seg { display:inline-flex; border:1px solid var(--border-strong); border-radius:8px; overflow:hidden; }
+.seg span { padding:3px 10px; background:var(--panel); color:var(--muted); }
+.seg span.on { background:var(--accent-soft); color:var(--accent); font-weight:600; }
+.prog { width:90px; height:5px; border-radius:3px; background:var(--chip); overflow:hidden; }
+.prog i { display:block; height:100%; width:42%; background:var(--accent); }
+.body { flex:1; min-height:0; display:flex; }
+
+/* file list */
+#files { width:248px; border-right:1px solid var(--border); background:var(--panel); padding:8px 6px; overflow:auto; flex:none; }
+.dir { color:var(--muted); font-size:12px; padding:6px 6px 2px; }
+.f { display:grid; grid-template-columns:16px 14px 1fr auto; gap:6px; align-items:center; padding:3px 6px 3px 14px; border-radius:6px; font-size:12.5px; }
+.f.on { background:var(--accent-soft); }
+.f .n { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.cb { width:13px; height:13px; border:1.5px solid var(--border-strong); border-radius:4px; display:grid; place-items:center; font-size:9px; line-height:1; color:#fff; }
+.cb.y { background:var(--accent); border-color:var(--accent); }
+.f.v .n, .f.v .pm { opacity:.55; }
+.sx { font:600 11px var(--mono); } .sx.M { color:var(--warn); } .sx.A { color:var(--ok); } .sx.D { color:var(--danger); }
+.dot { display:inline-block; width:6px; height:6px; border-radius:50%; background:var(--accent); margin-right:4px; vertical-align:middle; }
+
+/* diff stream */
+#diff { flex:1; min-width:0; overflow:auto; padding:14px 16px 60px; display:flex; flex-direction:column; gap:12px; }
+.card { background:var(--panel); border:1px solid var(--border); border-radius:10px; overflow:hidden; flex:none; }
+.sum { padding:12px 14px; display:grid; grid-template-columns:64px 1fr; gap:6px 12px; }
+.sum dt { color:var(--faint); font-size:11px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; padding-top:2px; }
+.sum dd { margin:0; }
+.chips { display:flex; flex-wrap:wrap; gap:6px; }
+.chip { border-radius:7px; padding:2px 8px; font-size:12px; background:var(--chip); color:var(--muted); }
+.chip.ok { background:var(--ok-soft); color:var(--ok); } .chip.bad { background:var(--danger-soft); color:var(--danger); } .chip.warn { background:var(--warn-soft); color:var(--warn); }
+.fh { display:flex; align-items:center; gap:9px; padding:8px 12px; border-bottom:1px solid var(--border); background:var(--sunken); }
+.fh .p { font-family:var(--mono); font-size:12.5px; font-weight:600; }
+.fh .sp { flex:1; }
+.why { padding:7px 12px; border-bottom:1px solid var(--line); color:var(--muted); font-size:12.5px; }
+.why b { color:var(--claude); font-weight:600; }
+.hunk { font:12px/1.55 var(--mono); color:var(--faint); background:var(--sunken); padding:2px 12px; border-bottom:1px solid var(--line); }
+.ln { display:grid; grid-template-columns:40px 40px 18px 1fr; font:12px/1.6 var(--mono); }
+.ln > span { padding:0 6px; white-space:pre; overflow:hidden; text-overflow:ellipsis; }
+.ln .no { color:var(--faint); text-align:right; user-select:none; }
+.ln.a { background:var(--add); } .ln.d { background:var(--del); }
+.ln.a mark { background:var(--add-w); color:inherit; border-radius:3px; } .ln.d mark { background:var(--del-w); color:inherit; border-radius:3px; }
+.ln .g { color:var(--faint); text-align:center; padding:0; }
+.ln.cur .g { background:var(--accent); color:#fff; border-radius:4px; font-weight:700; }
+.k { color:var(--k); } .s { color:var(--s); } .fn { color:var(--f); } .cm { color:var(--c); }
+.thread { margin:6px 12px 8px 98px; border:1px solid var(--border-strong); border-radius:9px; background:var(--panel); font-family:var(--sans); }
+.thread .th { padding:6px 10px; font-size:11.5px; color:var(--muted); display:flex; gap:8px; align-items:center; border-bottom:1px solid var(--line); }
+.thread .tb { padding:8px 10px; }
+.tag { font-size:10.5px; font-weight:600; border-radius:6px; padding:1px 6px; background:var(--warn-soft); color:var(--warn); }
+.fold { padding:8px 12px; color:var(--muted); font-size:12.5px; }
+
+/* chat */
+#chat { width:316px; border-left:1px solid var(--border); background:var(--panel); display:flex; flex-direction:column; flex:none; }
+.ch { padding:9px 12px; border-bottom:1px solid var(--border); font-weight:600; display:flex; justify-content:space-between; }
+.msgs { flex:1; overflow:auto; padding:12px; display:flex; flex-direction:column; gap:10px; font-size:12.5px; }
+.sys { color:var(--muted); font-size:12px; } .sys b { color:var(--ok); }
+.u { align-self:flex-end; background:var(--accent-soft); border-radius:10px 10px 2px 10px; padding:7px 10px; max-width:88%; }
+.step { border:1px solid var(--border); border-radius:8px; padding:5px 9px; color:var(--muted); font-family:var(--mono); font-size:11.5px; }
+.inp { margin:10px 12px 12px; border:1px solid var(--border-strong); border-radius:10px; padding:9px 10px; color:var(--faint); min-height:54px; }
+
+/* overlays */
+.ov { position:fixed; inset:0; background:rgba(10,14,20,.42); display:none; place-items:center; z-index:5; }
+.dlg { width:660px; background:var(--panel); border:1px solid var(--border); border-radius:14px; box-shadow:0 24px 70px rgba(0,0,0,.35); overflow:hidden; }
+.dlg h3 { margin:0; padding:13px 16px; font-size:14px; border-bottom:1px solid var(--border); }
+.dlg .in { padding:14px 16px; display:flex; flex-direction:column; gap:12px; }
+.ta { border:1px solid var(--accent); box-shadow:0 0 0 3px var(--accent-soft); border-radius:10px; padding:10px 12px; min-height:92px; font-size:13.5px; }
+.row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+.hint { border:1px solid var(--border); background:var(--sunken); border-radius:10px; padding:10px 12px; font-size:12.5px; display:flex; flex-direction:column; gap:6px; }
+.pre { font:12px/1.6 var(--mono); background:var(--sunken); border:1px solid var(--border); border-radius:10px; padding:10px 12px; white-space:pre-wrap; }
+.cmd { font:12px/1.7 var(--mono); background:#11151c; color:#d7dde6; border-radius:10px; padding:10px 12px; }
+.cmd i { color:#6b7585; font-style:normal; }
+.opt { border:1px solid var(--border-strong); border-radius:10px; padding:8px 11px; display:flex; gap:9px; align-items:flex-start; }
+.opt.on { border-color:var(--accent); background:var(--accent-soft); }
+.rd { width:14px; height:14px; border:1.5px solid var(--border-strong); border-radius:50%; margin-top:2px; flex:none; }
+.opt.on .rd { border:4px solid var(--accent); }
+.ft { padding:12px 16px; border-top:1px solid var(--border); display:flex; justify-content:flex-end; gap:8px; align-items:center; }
+body[data-s=new] #ov-new, body[data-s=sendback] #ov-send, body[data-s=merge] #ov-merge { display:grid; }
+
+#sw { position:fixed; bottom:12px; left:50%; transform:translateX(-50%); z-index:9; background:var(--rail-bg); border-radius:12px; padding:5px; display:flex; gap:4px; box-shadow:0 8px 30px rgba(0,0,0,.3); }
+#sw a { color:#b9c0ca; text-decoration:none; font-size:12px; padding:5px 11px; border-radius:8px; cursor:pointer; }
+#sw a.on { background:rgba(255,255,255,.14); color:#fff; }
+</style>
+</head>
+<body data-s="review">
+
+<nav id="rail">
+  <div class="rb on"><i></i>Agents<span class="bd">3</span></div>
+  <div class="rb"><i></i>Git</div>
+  <div class="rb"><i></i>Canvas</div>
+  <div class="fill"></div>
+  <div class="rb"><i></i>AI Hub</div>
+  <div class="rb"><i></i>Plugins</div>
+  <div class="rb"><i></i>Settings</div>
+</nav>
+
+<aside id="side">
+  <div class="side-head">
+    <h1>Agents <span class="faint" style="font-weight:400;font-size:12px">All repositories ▾</span></h1>
+    <button class="primary" style="justify-content:space-between"><span>+ New agent</span><span class="kbd">⌘T</span></button>
+    <div class="search"><span>Filter agents</span><span class="kbd">/</span></div>
+  </div>
+  <div class="list">
+    <div class="grp"><span>NEEDS YOU</span><span>3</span></div>
+    <div class="ag on"><span class="mk">C</span><span class="t">Fix login redirect</span><span class="tm">2m</span>
+      <span class="sub"><span class="st review">Needs review</span><span>web-app</span><span class="pm"><b>+182</b> <s>−40</s></span></span></div>
+    <div class="ag"><span class="mk">C</span><span class="t">Cache API responses</span><span class="tm">now</span>
+      <span class="sub"><span class="st input">Needs input</span><span>api · wants to run migrate</span></span></div>
+    <div class="ag"><span class="mk x">X</span><span class="t">Rename billing module</span><span class="tm">1h</span>
+      <span class="sub"><span class="st ready">Ready to merge</span><span>web-app</span></span></div>
+    <div class="grp"><span>WORKING</span><span>2</span></div>
+    <div class="ag"><span class="mk">C</span><span class="t">Add tests for uploads</span><span class="tm">6m</span>
+      <span class="sub"><span class="st work">Working · round 2</span><span>Edit upload.test.ts</span></span></div>
+    <div class="ag"><span class="mk">C</span><span class="t">Dark mode for settings</span><span class="tm">12s</span>
+      <span class="sub"><span class="st work">Setting up</span><span>pnpm install…</span></span></div>
+    <div class="grp"><span>IDLE</span><span>1</span></div>
+    <div class="ag"><span class="mk">C</span><span class="t">Explain the queue retry logic</span><span class="tm">3h</span>
+      <span class="sub"><span class="st idle">Idle</span><span>api · no changes</span></span></div>
+    <div class="grp"><span>▸ DONE</span><span>14</span></div>
+  </div>
+</aside>
+
+<section id="main">
+  <div class="head">
+    <div class="h1">
+      <h2>Fix login redirect</h2>
+      <span class="branch">⎇ feat/2026-12-25-10-30_fix-login-redirect → develop ▾</span>
+      <span class="st review">Needs review</span>
+      <span class="sp"></span>
+      <button data-go="sendback">Send back <b>(2)</b> <span class="kbd">⌘↵</span></button>
+      <button class="primary" data-go="merge">Approve &amp; merge ▾</button>
+      <button class="ghost">⋯</button>
+    </div>
+    <div class="h2"><span>12 files</span><span class="pm"><b>+182</b> <s>−40</s></span><span>· 3 turns · 14 min · $0.82 · Claude Opus</span></div>
+    <div class="tabs"><span class="tab on">Review<em>12</em></span><span class="tab">Files</span><span class="tab">Terminal</span></div>
+  </div>
+  <div class="bar">
+    <span class="muted">Scope</span><span class="sel">All changes vs <b>develop</b> ▾</span>
+    <span class="seg"><span class="on">Unified</span><span>Split</span></span>
+    <span class="sel">Unviewed</span><span class="sel">Follow 👁</span>
+    <span style="flex:1"></span>
+    <span class="muted">5 / 12 viewed</span><span class="prog"><i></i></span>
+    <span class="kbd">J</span><span class="kbd">K</span><span class="muted">file</span>
+    <span class="kbd">V</span><span class="muted">viewed</span><span class="kbd">C</span><span class="muted">comment</span>
+  </div>
+  <div class="body">
+    <div id="files">
+      <div class="search" style="margin:0 2px 6px"><span>Filter files</span></div>
+      <div class="dir">▾ src/auth</div>
+      <div class="f v"><span class="cb y">✓</span><span class="sx M">M</span><span class="n">guard.ts</span><span class="pm"><b>+42</b> <s>−8</s></span></div>
+      <div class="f on"><span class="cb"></span><span class="sx M">M</span><span class="n"><span class="dot"></span>login.ts · 💬1</span><span class="pm"><b>+31</b> <s>−9</s></span></div>
+      <div class="f"><span class="cb"></span><span class="sx A">A</span><span class="n">session.ts</span><span class="pm"><b>+58</b></span></div>
+      <div class="dir">▾ src/routes</div>
+      <div class="f v"><span class="cb y">✓</span><span class="sx M">M</span><span class="n">index.ts</span><span class="pm"><b>+6</b> <s>−2</s></span></div>
+      <div class="f v"><span class="cb y">✓</span><span class="sx M">M</span><span class="n">middleware.ts</span><span class="pm"><b>+4</b> <s>−0</s></span></div>
+      <div class="dir">▾ test/auth</div>
+      <div class="f"><span class="cb"></span><span class="sx A">A</span><span class="n">auth.test.ts · 💬1</span><span class="pm"><b>+44</b></span></div>
+      <div class="f"><span class="cb"></span><span class="sx D">D</span><span class="n">old-login.test.ts</span><span class="pm"><s>−21</s></span></div>
+      <div class="dir">▾ generated · folded</div>
+      <div class="f v"><span class="cb y">✓</span><span class="sx M">M</span><span class="n">pnpm-lock.yaml</span><span class="pm"><b>+12</b> <s>−3</s></span></div>
+    </div>
+
+    <div id="diff">
+      <div class="card"><dl class="sum">
+        <dt>Asked</dt><dd>Fix the redirect loop after login when the session cookie is missing. Add tests.</dd>
+        <dt>Agent</dt><dd>Moved the redirect check into the session guard so it runs after the cookie is set, replaced the localStorage token with an httpOnly cookie helper, and added tests for the three redirect cases. <span class="faint">Show more</span></dd>
+        <dt>Checks</dt><dd class="chips"><span class="chip ok">✓ pnpm test auth · 41 passed</span><span class="chip bad">✗ pnpm lint · 2 errors</span></dd>
+        <dt>Flags</dt><dd class="chips"><span class="chip warn">1 file deleted</span><span class="chip warn">Dependencies changed</span><span class="chip">develop moved · 3 commits</span><span class="chip ok">No conflicts</span></dd>
+      </dl></div>
+
+      <div class="card">
+        <div class="fh"><span class="cb"></span><span class="muted">Viewed</span><span class="p">src/auth/login.ts</span><span class="sx M">M</span><span class="pm"><b>+31</b> <s>−9</s></span><span class="sp"></span><span class="muted">💬 1 · 2 turns</span><button class="ghost">Edit</button><button class="ghost">⋯</button></div>
+        <div class="why"><b>Why</b> · “The loop came from reading the token before the response had set it, so the guard always saw a signed-out user.”</div>
+        <div class="hunk">@@ -36,9 +36,12 @@ export async function login(req, res) {</div>
+        <div class="ln"><span class="no">36</span><span class="no">36</span><span class="g"></span><span>  <span class="k">const</span> user = <span class="k">await</span> <span class="fn">verify</span>(req.body)</span></div>
+        <div class="ln"><span class="no">37</span><span class="no">37</span><span class="g"></span><span>  <span class="k">const</span> session = <span class="k">await</span> <span class="fn">createSession</span>(user)</span></div>
+        <div class="ln d"><span class="no">38</span><span class="no"></span><span class="g">−</span><span>  <mark>localStorage.setItem(<span class="s">'token'</span>, session.token)</mark></span></div>
+        <div class="ln d"><span class="no">39</span><span class="no"></span><span class="g">−</span><span>  <span class="k">return</span> res.<span class="fn">redirect</span>(<mark><span class="s">'/'</span></mark>)</span></div>
+        <div class="ln a cur"><span class="no"></span><span class="no">38</span><span class="g">+</span><span>  <mark><span class="fn">setSessionCookie</span>(res, session)</mark></span></div>
+        <div class="thread"><div class="th"><b>You</b><span class="tag">draft</span><span>line 38</span><span style="flex:1"></span><span>Fix it myself · Delete</span></div>
+          <div class="tb">Cookie cần <span class="mono">httpOnly</span> và <span class="mono">sameSite=lax</span>. Kiểm tra lại helper.</div></div>
+        <div class="ln a"><span class="no"></span><span class="no">39</span><span class="g">+</span><span>  <span class="k">const</span> next = <span class="fn">safeNext</span>(req.query.next)</span></div>
+        <div class="ln a"><span class="no"></span><span class="no">40</span><span class="g">+</span><span>  <span class="k">return</span> res.<span class="fn">redirect</span>(<mark>next ?? <span class="s">'/'</span></mark>)</span></div>
+        <div class="ln"><span class="no">40</span><span class="no">41</span><span class="g"></span><span>}</span></div>
+        <div class="hunk">↕ Show 18 unchanged lines</div>
+        <div class="ln"><span class="no">59</span><span class="no">60</span><span class="g"></span><span><span class="k">function</span> <span class="fn">safeNext</span>(next) {</span></div>
+        <div class="ln a"><span class="no"></span><span class="no">61</span><span class="g">+</span><span>  <span class="cm">// only same-origin paths, never protocol-relative URLs</span></span></div>
+        <div class="ln a"><span class="no"></span><span class="no">62</span><span class="g">+</span><span>  <span class="k">if</span> (!next?.<span class="fn">startsWith</span>(<span class="s">'/'</span>) || next.<span class="fn">startsWith</span>(<span class="s">'//'</span>)) <span class="k">return</span> <span class="k">null</span></span></div>
+        <div class="ln"><span class="no">60</span><span class="no">63</span><span class="g"></span><span>  <span class="k">return</span> next</span></div>
+      </div>
+
+      <div class="card">
+        <div class="fh"><span class="cb"></span><span class="muted">Viewed</span><span class="p">src/auth/session.ts</span><span class="sx A">A</span><span class="pm"><b>+58</b></span><span class="sp"></span><button class="ghost">Edit</button><button class="ghost">⋯</button></div>
+        <div class="hunk">@@ -0,0 +1,58 @@</div>
+        <div class="ln a"><span class="no"></span><span class="no">1</span><span class="g">+</span><span><span class="k">import</span> { serialize } <span class="k">from</span> <span class="s">'cookie'</span></span></div>
+        <div class="ln a"><span class="no"></span><span class="no">2</span><span class="g">+</span><span></span></div>
+        <div class="ln a"><span class="no"></span><span class="no">3</span><span class="g">+</span><span><span class="k">export function</span> <span class="fn">setSessionCookie</span>(res, session) {</span></div>
+        <div class="ln a"><span class="no"></span><span class="no">4</span><span class="g">+</span><span>  res.<span class="fn">setHeader</span>(<span class="s">'Set-Cookie'</span>, <span class="fn">serialize</span>(<span class="s">'sid'</span>, session.id, { path: <span class="s">'/'</span> }))</span></div>
+      </div>
+
+      <div class="card"><div class="fh"><span class="cb y">✓</span><span class="muted">Viewed</span><span class="p">src/auth/guard.ts</span><span class="sx M">M</span><span class="pm"><b>+42</b> <s>−8</s></span><span class="sp"></span><span class="muted">folded</span></div></div>
+      <div class="card"><div class="fold">pnpm-lock.yaml · generated file, folded · <b>Load diff</b></div></div>
+    </div>
+
+    <aside id="chat">
+      <div class="ch"><span>Chat</span><span class="faint" style="font-weight:400">⌘J</span></div>
+      <div class="msgs">
+        <div class="sys"><b>✓</b> Created worktree <span class="mono">.worktrees/fix-login-redirect</span> from develop @ 4c1e9a2</div>
+        <div class="sys"><b>✓</b> Copied .env.local · Linked node_modules</div>
+        <div class="u">Fix the redirect loop after login when the session cookie is missing. Add tests.</div>
+        <div class="step">Read · src/auth/login.ts</div>
+        <div class="step">Edit · src/auth/login.ts  +31 −9 · Open in Review</div>
+        <div class="step">Bash · pnpm test auth  ✓</div>
+        <div>Moved the redirect check into the session guard so it runs after the cookie is set…</div>
+        <div class="sys"><span class="st review">Finished · needs review</span></div>
+      </div>
+      <div class="inp">Message the agent…</div>
+    </aside>
+  </div>
+</section>
+
+<!-- New agent -->
+<div class="ov" id="ov-new"><div class="dlg">
+  <h3>New agent</h3>
+  <div class="in">
+    <div class="ta">Sửa lỗi redirect lặp sau khi đăng nhập khi thiếu session cookie. Thêm test.<span style="color:var(--accent)">|</span></div>
+    <div class="row">
+      <span class="sel">▣ web-app ▾</span><span class="sel">⎇ from <b>develop</b> ▾</span><span class="sel"><span class="ag" style="padding:0;display:inline"><span class="mk" style="display:inline-grid">C</span></span> Claude · Opus ▾</span><span class="sel">Auto ▾</span>
+      <span style="flex:1"></span><button class="ghost">⋯ More</button>
+    </div>
+    <div class="row"><span class="cb y">✓</span><span>New worktree</span><span class="branch">.worktrees/sua-loi-redirect-lap-sau ✎</span><span class="faint mono">feat/2026-12-25-10-30_sua-loi-redirect-lap-sau</span></div>
+    <div class="hint">
+      <b>This repo has files a new worktree won’t get</b>
+      <div class="row"><span class="cb y">✓</span>.env.local<span class="cb y">✓</span>apps/api/.env<span class="cb"></span>node_modules (link instead of install)</div>
+      <div class="row"><span class="muted">Setup command</span><span class="sel mono" style="flex:1">pnpm install --frozen-lockfile</span></div>
+      <span class="faint">Saved for this repo · change later in Settings › Repositories</span>
+    </div>
+  </div>
+  <div class="ft"><span class="faint" style="margin-right:auto">Drop images or files to attach · ↑ for earlier prompts</span><button>Cancel</button><button class="primary">Start <span class="kbd">⌘↵</span></button></div>
+</div></div>
+
+<!-- Send back -->
+<div class="ov" id="ov-send"><div class="dlg">
+  <h3>Send back to agent · round 2</h3>
+  <div class="in">
+    <div class="pre">Review feedback, round 2. Please address each item, then summarize what you changed.
+
+1. src/auth/login.ts:38
+   &gt; setSessionCookie(res, session)
+   Cookie cần httpOnly và sameSite=lax. Kiểm tra lại helper.
+
+2. test/auth/auth.test.ts:12
+   &gt; it('redirects after login', …
+   Thêm case token hết hạn.
+
+General:
+- pnpm lint đang fail, sửa luôn.</div>
+    <div class="row"><span class="cb y">✓</span><span>Include failing check output</span><span class="faint">pnpm lint · 14 lines</span></div>
+    <span class="faint">The agent resumes if it was stopped. Your viewed marks are kept; next time you review, only what changed is shown.</span>
+  </div>
+  <div class="ft"><button>Edit message</button><button>Cancel</button><button class="primary">Send <span class="kbd">⌘↵</span></button></div>
+</div></div>
+
+<!-- Approve & merge -->
+<div class="ov" id="ov-merge"><div class="dlg">
+  <h3>Approve &amp; merge · Fix login redirect</h3>
+  <div class="in">
+    <div class="opt on"><span class="rd"></span><div><b>Merge into develop</b><div class="muted">Commit the uncommitted changes, then merge the branch into develop on this machine.</div></div></div>
+    <div class="opt"><span class="rd"></span><div><b>Push &amp; open pull request</b><div class="muted">Push the branch to origin and open the compare page on GitHub.</div></div></div>
+    <div class="opt"><span class="rd"></span><div><b>Commit only</b><div class="muted">Keep the branch and worktree.</div></div></div>
+    <div class="opt"><span class="rd"></span><div><b>Approve, merge later</b><div class="muted">Only mark the agent Ready to merge.</div></div></div>
+    <div class="sel" style="height:auto;padding:8px 10px;display:block"><b>fix(auth): stop redirect loop after login</b><div class="muted">Set the session cookie before redirecting, validate ?next, add redirect tests.</div></div>
+    <div class="cmd"><i># in .worktrees/fix-login-redirect</i><br>git add -A -- .<br>git commit -m "fix(auth): stop redirect loop after login"<br><i># in web-app (develop)</i><br>git merge --no-ff --no-edit feat/2026-12-25-10-30_fix-login-redirect<br><i># archive</i><br>git worktree remove .worktrees/fix-login-redirect<br>git branch -d feat/2026-12-25-10-30_fix-login-redirect</div>
+    <div class="row"><span class="cb y">✓</span><span>Archive agent after merging</span><span class="faint">stop session, remove worktree, delete merged branch</span></div>
+    <div class="row"><span class="chip warn">7 files not viewed</span><span class="chip warn">2 draft comments not sent</span></div>
+  </div>
+  <div class="ft"><button>Cancel</button><button class="primary">Commit, merge &amp; archive <span class="kbd">⇧⌘↵</span></button></div>
+</div></div>
+
+<div id="sw"><a data-go="review">Review</a><a data-go="new">New agent</a><a data-go="sendback">Send back</a><a data-go="merge">Approve &amp; merge</a><a data-theme>Light / dark</a></div>
+
+<script>
+const root = document.documentElement, q = new URLSearchParams(location.search);
+if (q.get('theme') === 'dark' || (!q.get('theme') && matchMedia('(prefers-color-scheme: dark)').matches)) root.classList.add('dark');
+function go(s) {
+  document.body.dataset.s = s;
+  document.querySelectorAll('#sw a[data-go]').forEach((a) => a.classList.toggle('on', a.dataset.go === s));
+  history.replaceState(null, '', '#' + s);
+}
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('[data-go],[data-theme]');
+  if (!t) { if (e.target.classList.contains('ov')) go('review'); return; }
+  if ('theme' in t.dataset) root.classList.toggle('dark'); else go(t.dataset.go);
+});
+go(['review', 'new', 'sendback', 'merge'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'review');
+</script>
+</body>
+</html>

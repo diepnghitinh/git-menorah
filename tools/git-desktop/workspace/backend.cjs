@@ -429,7 +429,7 @@ async function setup({ app, gitOrigin, api, settings }) {
   installCli();
 
   handle('ws:info', () => ({
-    gitOrigin: gitOrigin(), platform: process.platform, home: HOME, ptyError: agentdError,
+    gitOrigin: gitOrigin(), platform: process.platform, home: HOME, ptyError: agentdError, theme: settings?.load().theme || 'auto',
     agents: { claude: true, codex: true },
   }));
 

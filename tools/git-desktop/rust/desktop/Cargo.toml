@@ -1,0 +1,43 @@
+[package]
+name = "gitmenorah"
+version = "2.0.0"
+edition = "2021"
+description = "GitMenorah — agents, worktree-first Git and a native terminal in one desktop app."
+license = "MIT"
+
+[workspace]
+
+[[bin]]
+name = "gitmenorah"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["macos-private-api", "devtools"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-single-instance = "2"
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+tokio = { version = "1", features = ["full"] }
+base64 = "0.22"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+arboard = "3"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+notify-rust = "4"
+menorah-git = { path = "../crates/menorah-git" }
+menorah-agentd = { path = "../crates/menorah-agentd" }
+menorah-hub = { path = "../crates/menorah-hub" }
+menorah-remote = { path = "../crates/menorah-remote" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["NSArray", "NSURL", "NSString", "NSObject"] }
+objc2-app-kit = { version = "0.3", features = ["NSPasteboard", "NSWindow", "NSResponder", "NSScreen", "NSGraphics"] }
+mac-notification-sys = "0.6"
+
+[profile.release]
+opt-level = 2
+strip = true

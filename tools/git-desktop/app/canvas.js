@@ -9,6 +9,10 @@
 // Cuộn chuột: trên node đang chọn → node tự cuộn (terminal, chat, ghi chú, danh sách và khung chi
 // tiết sub agent); chỗ khác → pan.
 // ⌘/Ctrl + cuộn (hoặc chụm hai ngón) → zoom quanh con trỏ.
+//
+// Chọn nhiều node: ⇧ + kéo trên nền quét khung chọn, ⇧ + bấm tiêu đề (hoặc ảnh) thêm / bớt một node.
+// Node trong vùng chọn không nhận chuột ở thân (app.css) nên nắm chỗ nào cũng kéo được cả nhóm; bấm
+// mà không kéo thì về lại đúng node đó. Delete → hỏi một lần rồi đóng cả nhóm.
 'use strict';
 
 const RESUME_COMPACT_MIN = 20000;   // context nhỏ hơn chừng này token thì gửi lại cả context vẫn rẻ — khỏi /compact
@@ -54,7 +58,9 @@ class Canvas {
     this.doc = null;
     this.views = new Map();
     this.z = 10;
+    Usage.on(() => { for (const v of this.views.values()) v.syncCtx?.(); });
     this.active = null;
+    this.sel = new Set();           // id các node trong vùng chọn nhiều node
     this.selLink = null;
     this.saveSoon = debounce(() => this.save(), 400);
 
@@ -83,6 +89,7 @@ class Canvas {
   // của các node cũ — phiên vẫn chạy nền, quay lại canvas thì gắn lại.
   async load(project, doc, canvasId) {
     if (this.project && this.canvasId) this.save();
+    this.select([]);
     for (const v of this.views.values()) v.dispose(true);
     this.views.clear();
     this.nodesEl.innerHTML = '';
@@ -207,7 +214,7 @@ class Canvas {
     }
     const { s, x0, y0 } = this.mmMap;
     const rect = (b, cls, rx) => `<rect class="${cls}" rx="${rx}" x="${((b.x - x0) * s).toFixed(1)}" y="${((b.y - y0) * s).toFixed(1)}" width="${Math.max(2, b.w * s).toFixed(1)}" height="${Math.max(2, b.h * s).toFixed(1)}"`;
-    const cls = (n) => ['mm-n', n.kind === 'terminal' ? this.views.get(n.id)?.status || '' : n.kind, n.id === this.active ? 'on' : ''].join(' ');
+    const cls = (n) => ['mm-n', n.kind === 'terminal' ? this.views.get(n.id)?.status || '' : n.kind, n.id === this.active || this.sel.has(n.id) ? 'on' : ''].join(' ');
     const paint = (n) => (n.kind === 'note' ? ` style="--mm-fill:${noteColor(n)[0]};--mm-line:${noteColor(n)[1]}"` : '');
     this.mmSvg.innerHTML = ns.map((n) => `${rect(n, cls(n), 2)}${paint(n)}><title>${esc(n.title)}</title></rect>`).join('')
       + `${rect(view, 'mm-view', 3)}/>`;
@@ -244,10 +251,13 @@ class Canvas {
       if (e.target.closest('.node') || e.target.closest('#links g') || e.button !== 0 && e.button !== 1) return;
       this.activate(null);
       this.selectLink(null);
+      if (e.shiftKey && e.button === 0) return this.dragSelect(e);
       const sx = e.clientX; const sy = e.clientY; const { x, y } = this.doc.viewport;
+      let moved = false;
       st.setPointerCapture(e.pointerId); st.classList.add('panning');
-      const move = (ev) => { this.doc.viewport.x = x + ev.clientX - sx; this.doc.viewport.y = y + ev.clientY - sy; this.applyViewport(); };
-      const up = () => { st.removeEventListener('pointermove', move); st.classList.remove('panning'); this.saveSoon(); };
+      const move = (ev) => { moved ||= Math.hypot(ev.clientX - sx, ev.clientY - sy) > 3; this.doc.viewport.x = x + ev.clientX - sx; this.doc.viewport.y = y + ev.clientY - sy; this.applyViewport(); };
+      // Kéo nền để đi chỗ khác thì giữ vùng chọn; chỉ bấm xuống nền mới bỏ chọn.
+      const up = () => { st.removeEventListener('pointermove', move); st.classList.remove('panning'); if (!moved) this.select([]); this.saveSoon(); };
       st.addEventListener('pointermove', move);
       st.addEventListener('pointerup', up, { once: true });
       st.addEventListener('pointercancel', up, { once: true });
@@ -269,7 +279,8 @@ class Canvas {
       e.preventDefault(); mark(null);
       if (!this.doc) return;
       const nodeEl = e.target.closest?.('.node');
-      const paths = await droppedPaths(e.dataTransfer);
+      let paths = [];
+      try { paths = await droppedPaths(e.dataTransfer); } catch (err) { return toast(errText(err)); }
       if (!paths.length) return;
       const v = nodeEl && this.views.get(nodeEl.dataset.id);
       if (v?.acceptPaths) { v.acceptPaths(paths); this.activate(v.n.id, true); return; }
@@ -289,7 +300,7 @@ class Canvas {
       if (t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable || t.closest('.node.terminal, .modal, dialog'))) return;
       e.preventDefault();
       const at = this.pointer;
-      let paths = (await droppedPaths(e.clipboardData)).filter(isImage);
+      let paths = (await droppedPaths(e.clipboardData, 'clipboard')).filter(isImage);
       if (!paths.length && !e.clipboardData.types.includes('text/plain')) {
         const p = await window.menorah.clipboardImage();
         if (p) paths = [p];
@@ -300,9 +311,11 @@ class Canvas {
 
     document.addEventListener('keydown', (e) => {
       if (document.activeElement && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName)) return;
+      if (!$('#modal').hidden) return;
       if ((e.key === 'Delete' || e.key === 'Backspace') && this.selLink && this.stage.offsetParent) { this.removeLink(this.selLink); e.preventDefault(); }
+      else if ((e.key === 'Delete' || e.key === 'Backspace') && this.sel.size && this.stage.offsetParent) { this.removeSelected(); e.preventDefault(); }
       else if ((e.key === 'Delete' || e.key === 'Backspace') && this.node(this.active)?.kind === 'image' && this.stage.offsetParent) { this.remove(this.active); e.preventDefault(); }
-      if (e.key === 'Escape') { this.selectLink(null); }
+      if (e.key === 'Escape') { this.selectLink(null); this.select([]); }
     });
   }
 
@@ -315,15 +328,16 @@ class Canvas {
     let x = spec.x ?? Math.round(c.x - w / 2); let y = spec.y ?? Math.round(c.y - hgt / 2);
     while (this.doc.nodes.some((n) => Math.abs(n.x - x) < 8 && Math.abs(n.y - y) < 8)) { x += 32; y += 32; }
     const n = {
-      id: `${kind === 'terminal' ? 'term' : kind}-${Date.now().toString(36)}-${Math.random().toString(16).slice(2, 8)}`,
+      // spec.id / spec.sessionId / spec.start: a node for an agent record of the Agents view — same id, same session.
+      id: spec.id || `${kind === 'terminal' ? 'term' : kind}-${Date.now().toString(36)}-${Math.random().toString(16).slice(2, 8)}`,
       kind, x, y, w, h: hgt, title: spec.title || (kind === 'terminal' ? AGENTS[spec.agent || 'shell'].label : kind === 'note' ? 'Note' : 'Image'),
       titleAuto: !spec.title,
-      ...(kind === 'terminal' && { agent: spec.agent || 'shell', cwd: spec.cwd || this.rootCwd(), sessionId: spec.agent === 'claude' ? crypto.randomUUID() : null, view: 'cli' }),
+      ...(kind === 'terminal' && { agent: spec.agent || 'shell', cwd: spec.cwd || this.rootCwd(), sessionId: spec.sessionId ?? (spec.agent === 'claude' ? crypto.randomUUID() : null), view: 'cli' }),
       ...(kind === 'note' && { text: spec.text || '' }),
       ...(kind === 'image' && { path: spec.path }),
     };
     this.doc.nodes.push(n);
-    this.mount(n, { start: kind === 'terminal' });
+    this.mount(n, { start: kind === 'terminal' && spec.start !== false });
     this.changed();
     this.activate(n.id, true);
     return n;
@@ -356,7 +370,50 @@ class Canvas {
     this.drawMinimapSoon();
   }
 
+  // ─── Chọn nhiều node ────────────────────────────────────────────────────
+  select(ids) {
+    const next = new Set(ids);
+    if (!next.size && !this.sel.size) return;
+    for (const id of this.sel) if (!next.has(id)) this.views.get(id)?.el.classList.remove('sel');
+    for (const id of next) this.views.get(id)?.el.classList.add('sel');
+    this.sel = next;
+    if (next.size && this.selLink) this.selectLink(null);
+    $('#close-sel').hidden = !next.size;
+    $('#close-count').textContent = `(${next.size})`;
+    this.drawMinimapSoon();
+  }
+
+  // ⇧ + bấm: thêm / bớt một node. Chưa có vùng chọn thì node đang mở vào cùng.
+  toggleSelect(id) {
+    const ids = new Set(this.sel.size || !this.active ? this.sel : [this.active]);
+    if (this.sel.has(id)) ids.delete(id); else ids.add(id);
+    this.activate(null);
+    this.select(ids);
+  }
+
+  // ⇧ + kéo trên nền: node nào chạm khung thì vào vùng chọn, cộng thêm vào những node đã chọn.
+  // Góc đầu giữ theo toạ độ thế giới nên cuộn / zoom giữa lúc quét không làm lệch khung.
+  dragSelect(e) {
+    const st = this.stage; const base = [...this.sel]; const a = this.toWorld(e.clientX, e.clientY);
+    const box = h('div.marquee');
+    st.append(box); st.setPointerCapture(e.pointerId);
+    const move = (ev) => {
+      const b = this.toWorld(ev.clientX, ev.clientY); const vp = this.doc.viewport;
+      const x1 = Math.min(a.x, b.x); const x2 = Math.max(a.x, b.x); const y1 = Math.min(a.y, b.y); const y2 = Math.max(a.y, b.y);
+      Object.assign(box.style, { left: `${vp.x + x1 * vp.zoom}px`, top: `${vp.y + y1 * vp.zoom}px`, width: `${(x2 - x1) * vp.zoom}px`, height: `${(y2 - y1) * vp.zoom}px` });
+      this.select([...base, ...this.doc.nodes.filter((n) => n.x < x2 && n.x + n.w > x1 && n.y < y2 && n.y + n.h > y1).map((n) => n.id)]);
+    };
+    const up = () => {
+      st.removeEventListener('pointermove', move); st.removeEventListener('pointerup', up); st.removeEventListener('pointercancel', up);
+      box.remove();
+    };
+    st.addEventListener('pointermove', move);
+    st.addEventListener('pointerup', up);
+    st.addEventListener('pointercancel', up);
+  }
+
   activate(id, focus) {
+    if (id && (focus || !this.sel.has(id))) this.select([]);
     if (this.active && this.active !== id) this.views.get(this.active)?.el.classList.remove('active');
     this.active = id;
     this.drawMinimapSoon();
@@ -367,36 +424,73 @@ class Canvas {
     if (focus) v.focus?.();
   }
 
-  async remove(id) {
+  // keep: only take the node off the canvas — its session (an agent of the Agents view) keeps running.
+  async remove(id, { keep = false } = {}) {
     const v = this.views.get(id);
     if (!v) return;
-    if (v.n.kind === 'terminal' && !v.stopped) {
+    if (!keep && v.n.kind === 'terminal' && !v.stopped) {
       const ok = await confirmBox('Close this node?', `The running ${AGENTS[v.n.agent].label} session will be stopped. Claude Code and Codex keep their history — resume with claude --resume / codex resume.`, 'Stop and close', true);
       if (!ok) return;
     }
-    v.dispose();
+    this.drop(v, keep);
+    this.drawLinks(); this.changed();
+  }
+
+  drop(v, keep) {
+    const { id } = v.n;
+    v.dispose(keep);
     this.views.delete(id);
     this.doc.nodes = this.doc.nodes.filter((n) => n.id !== id);
     this.doc.links = this.doc.links.filter((l) => l.from !== id && l.to !== id);
     if (this.active === id) this.active = null;
+    if (this.sel.has(id)) this.select([...this.sel].filter((x) => x !== id));
+  }
+
+  // Đóng cả vùng chọn sau một lần hỏi. Node của một agent (Agents view) chỉ rời canvas, phiên chạy
+  // tiếp — như khi đóng từng node (TerminalView.close).
+  async removeSelected() {
+    const vs = [...this.sel].map((id) => this.views.get(id)).filter(Boolean);
+    if (!vs.length) return;
+    const many = (k, one) => `${k} ${one}${k > 1 ? 's' : ''}`;
+    const agents = vs.filter((v) => v.agentRec?.()).length;
+    const live = vs.filter((v) => v.n.kind === 'terminal' && !v.stopped && !v.agentRec()).length;
+    const notes = vs.filter((v) => v.n.kind === 'note').length;
+    const text = [
+      live && `${many(live, 'running session')} will be stopped. Claude Code and Codex keep their history — resume with claude --resume / codex resume.`,
+      agents && `${many(agents, 'agent')} will only leave the canvas and stay in the Agents view.`,
+      notes && `${many(notes, 'note')} will be deleted with ${notes > 1 ? 'their' : 'its'} text.`,
+    ].filter(Boolean).join(' ') || `${vs.length > 1 ? 'They' : 'It'} will be removed from the canvas.`;
+    if (!(await confirmBox(`Close ${many(vs.length, 'selected node')}?`, text, live ? 'Stop and close' : 'Close', true))) return;
+    for (const v of vs) if (this.views.get(v.n.id) === v) this.drop(v, !!v.agentRec?.());
     this.drawLinks(); this.changed();
   }
 
-  // Kéo tiêu đề để di chuyển, kéo cạnh/góc để đổi cỡ.
+  // Kéo tiêu đề để di chuyển, kéo cạnh/góc để đổi cỡ. Node nằm trong vùng chọn thì cả nhóm đi cùng.
   // Node ảnh thả lên terminal / ghi chú → gửi đường dẫn ảnh cho node đó, ảnh về chỗ cũ.
   dragMove(e, n) {
     const sx = e.clientX; const sy = e.clientY; const ox = n.x; const oy = n.y; const z = this.doc.viewport.zoom;
     const t = e.currentTarget; t.setPointerCapture(e.pointerId);
     const self = this.views.get(n.id)?.el;
+    const group = this.sel.has(n.id) && [...this.sel].map((id) => this.node(id)).filter(Boolean).map((m) => ({ m, x: m.x, y: m.y }));
+    let moved = false;
     let target = null;
     const aim = (el) => { if (target !== el) { target?.classList.remove('drop'); target = el; target?.classList.add('drop'); self?.classList.toggle('handing', !!el); } };
     const move = (ev) => {
+      if (group) {
+        moved ||= Math.hypot(ev.clientX - sx, ev.clientY - sy) > 3;
+        if (!moved) return;
+        const dx = Math.round((ev.clientX - sx) / z); const dy = Math.round((ev.clientY - sy) / z);
+        for (const { m, x, y } of group) { m.x = x + dx; m.y = y + dy; this.place(m); }
+        this.drawLinks();
+        return;
+      }
       n.x = Math.round(ox + (ev.clientX - sx) / z); n.y = Math.round(oy + (ev.clientY - sy) / z); this.place(n); this.drawLinks();
       if (n.kind === 'image') aim(document.elementsFromPoint(ev.clientX, ev.clientY).map((el) => el.closest('.node')).find((el) => el && el !== self && el.matches('.terminal, .note')) || null);
     };
     t.addEventListener('pointermove', move);
     t.addEventListener('pointerup', () => {
       t.removeEventListener('pointermove', move);
+      if (group && !moved) return this.activate(n.id, true);   // bấm, không kéo → chỉ còn node này
       const v = target && this.views.get(target.dataset.id);
       aim(null);
       if (v?.acceptPaths) { n.x = ox; n.y = oy; this.place(n); this.drawLinks(); v.acceptPaths([n.path]); this.activate(v.n.id, true); return; }
@@ -511,7 +605,7 @@ class Canvas {
         g.insertAdjacentHTML('beforeend', `<g class="rope-x" transform="translate(${mx},${my})"><title>Remove link</title><circle r="10"/><path d="M-4,-4 L4,4 M4,-4 L-4,4"/></g>`);
         g.querySelector('.rope-x').addEventListener('pointerdown', (e) => { e.stopPropagation(); this.removeLink(l.id); });
       }
-      g.querySelector('.hit').addEventListener('pointerdown', (e) => { e.stopPropagation(); this.selectLink(l.id); });
+      g.querySelector('.hit').addEventListener('pointerdown', (e) => { e.stopPropagation(); this.select([]); this.selectLink(l.id); });
       svg.append(g);
     }
     for (const v of this.views.values()) v.port?.classList.toggle('has', linked.has(v.n.id));
@@ -621,7 +715,16 @@ class NodeView {
     this.body = h('div.node-body');
     this.el = h(`div.node.${n.kind}`, { dataset: { id: n.id } }, this.head, this.body,
       ...['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'].map((d) => h(`div.resize.${d}`, { onpointerdown: (e) => this.c.dragResize(e, this.n, d) })));
-    this.el.addEventListener('pointerdown', () => this.c.activate(this.n.id, false), true);
+    this.el.addEventListener('pointerdown', (e) => {
+      const sel = this.c.sel.has(this.n.id);
+      if (e.shiftKey && e.button === 0 && (sel || n.kind === 'image' || e.target.closest('.node-head')) && !e.target.closest('button, input, .port, .mode, .resize, .subagents, .sub-card')) {
+        e.stopPropagation();
+        return this.c.toggleSelect(this.n.id);
+      }
+      this.c.activate(this.n.id, false);
+    }, true);
+    // Đang trong vùng chọn: thân node không nhận chuột, bấm vào đó rơi xuống chính this.el.
+    this.el.addEventListener('pointerdown', (e) => { if (e.button === 0 && e.target === this.el && this.c.sel.has(this.n.id)) this.c.dragMove(e, this.n); });
     this.head.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 || e.target.closest('button, input, .port, .mode')) return;
       this.c.dragMove(e, this.n);
@@ -637,9 +740,11 @@ class NodeView {
     return [
       this.port,
       h('button.node-btn', { title: 'Zoom to 100% and center (or double-click an empty spot of the title bar)', onclick: () => this.c.focusNode(this.n.id) }, icon('focus')),
-      h('button.node-btn.close', { title: 'Close node', onclick: () => this.c.remove(this.n.id) }, icon('close')),
+      this.closeBtn = h('button.node-btn.close', { title: 'Close node', onclick: (e) => this.close(e) }, icon('close')),
     ];
   }
+
+  close() { this.c.remove(this.n.id); }
 
   // Header bắt chuột khi bấm xuống (để kéo node) nên dblclick luôn trỏ vào header, không phải
   // tiêu đề; đo theo toạ độ. Tiêu đề giãn hết chỗ trống, nên chỉ tính phần có chữ.
@@ -683,13 +788,18 @@ class TerminalView extends NodeView {
     const rel = this.relCwd();
     this.head.append(...[
       h(`span.agent-mark.${n.agent}`, AGENTS[n.agent].mark), this.dot, this.titleEl,
+      this.agSt = h('span.ag-st', { hidden: true }),
       rel ? h('span.node-cwd', { title: n.cwd }, rel) : null,
       n.agent === 'claude' ? (this.cacheEl = h('button.cache-chip', { hidden: true, onclick: () => this.compact() }, icon('clock'), this.cacheTxt = h('span'))) : null,
+      n.agent === 'claude' ? (this.ctxEl = h('span.ctx-chip', { hidden: true })) : null,
       this.vnEl = h('button.vn-chip', { hidden: true, onclick: () => { vnInput.toggle(); this.focus(); } }),
       isAgent ? (this.autoEl = h('button.auto-chip', { onclick: () => this.toggleAuto() }, icon('bolt'), h('span', 'Auto'))) : null,
       isAgent ? h('div.mode', this.modeBtns) : null,
+      this.agBtn = h('button.node-btn.ag-review', { hidden: true, title: 'Review this agent’s changes in the Agents view', onclick: () => Agents.focus(n.id, 'review') }, 'Review'),
       ...this.headButtons(),
     ].filter(Boolean));
+    this.syncAgent();
+    this.syncCtx();
     this.host = h('div.term-host');
     this.overlay = h('div.overlay', { hidden: true });
     this.body.append(this.host, this.overlay);
@@ -722,11 +832,17 @@ class TerminalView extends NodeView {
     // không có tệp (ảnh chụp, Copy Image) → lưu vào uploads/ rồi gửi đường dẫn. Clipboard có chữ
     // mà không có tệp thật (Word kèm ảnh xem trước…) thì để xterm dán chữ như thường.
     this.body.addEventListener('paste', async (e) => {
-      const dt = e.clipboardData;
-      const real = [...dt.files].some((f) => window.menorah.pathOf(f));
-      if (dt.types.includes('text/plain') && !real) return;
+      const dt = e.clipboardData, it = pasteIntent(dt);
+      if (!it) return;
+      const field = e.target.closest?.('textarea, input');
       e.preventDefault(); e.stopPropagation();
-      let paths = await droppedPaths(dt);
+      let paths = await droppedPaths(dt, 'clipboard', it.realOnly);
+      // Rust shell: text next to data that is no file on disk → paste the text where it was going.
+      if (!paths.length && it.text) {
+        if (field) { field.setRangeText(it.text, field.selectionStart, field.selectionEnd, 'end'); field.dispatchEvent(new Event('input')); }
+        else this.term.paste(it.text);
+        return;
+      }
       if (!paths.length) { const p = await window.menorah.clipboardImage(); if (p) paths = [p]; }
       if (paths.length) this.acceptPaths(paths); else toast('The clipboard has no image or text.');
     }, true);
@@ -821,6 +937,17 @@ class TerminalView extends NodeView {
   setCache(x) {
     this.cache = x && x.cacheAt && !x.compacted ? { end: x.cacheAt + (x.cacheTtl || 3600) * 1e3, ttl: x.cacheTtl || 3600 } : null;
     this.tickCache();
+  }
+
+  // Context đã dùng, theo số Claude Code tự báo (usage.js).
+  syncCtx() {
+    const el = this.ctxEl, c = el && Usage.ctx(this.n.id);
+    if (!el) return;
+    el.hidden = !c;
+    if (!c) return;
+    el.className = `ctx-chip ${Usage.level(c.pct)}`;
+    el.textContent = `${c.pct}%`;
+    el.title = Usage.tip(this.n.id);
   }
 
   tickCache() {
@@ -1040,6 +1167,42 @@ class TerminalView extends NodeView {
     const text = paths.map((p) => quotePath(p, this.c.info.platform === 'win32')).join(' ');
     window.menorah.ptyWrite(this.n.id, `\x1b[200~${text} \x1b[201~`);
     this.term.focus();
+  }
+
+  // ─── Node of an agent record (Agents view) ──────────────────────────────
+  // Same id as the record: the node is one more window onto the agent's session, it does not own it.
+  agentRec() { return typeof Agents !== 'undefined' && Agents.get ? Agents.get(this.n.id) : null; }
+
+  // Status pill + Review button; Agents calls this after every change of its list.
+  syncAgent() {
+    const rec = this.agentRec();
+    this.agSt.hidden = this.agBtn.hidden = !rec;
+    if (this.closeBtn) this.closeBtn.title = rec ? 'Remove from canvas, or archive the agent' : 'Close node';
+    if (!rec) return;
+    const st = Agents.stateOf(rec);
+    this.agSt.className = `ag-st ${st.cls}`;
+    this.agSt.textContent = st.label;
+  }
+
+  // The canvas is showing again: the agent may have been resumed, or its PTY resized, from the Agents view.
+  syncSize() {
+    const rec = this.agentRec();
+    if (!rec) return;
+    if (!this.stopped) { if (this.host.offsetWidth) window.menorah.ptyResize(this.n.id, this.term.cols, this.term.rows); return; }
+    if (!rec.live || this.attaching) return;
+    this.attaching = true;
+    this.start().finally(() => { this.attaching = false; });
+  }
+
+  // Closing never stops an agent: the node leaves the canvas, or the user archives the agent.
+  close(e) {
+    const rec = this.agentRec();
+    if (!rec) return super.close();
+    const r = (e?.currentTarget || this.closeBtn).getBoundingClientRect(), id = this.n.id;
+    Agents.popup(r.left, r.bottom + 4, [
+      Agents.item('Remove from canvas', () => this.c.remove(id, { keep: true })),
+      rec.archivedAt ? null : Agents.item('Archive agent', async () => { if (await Agents.archive(id)) this.c.remove(id, { keep: true }); }),
+    ].filter(Boolean));
   }
 
   dispose(keepSession) {

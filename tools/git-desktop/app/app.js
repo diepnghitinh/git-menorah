@@ -39,9 +39,13 @@ const app = {
     $('#zoom-reset').addEventListener('click', () => { const r = $('#stage').getBoundingClientRect(); this.canvas.zoomAt(r.left + r.width / 2, r.top + r.height / 2, 1); });
     $('#zoom-fit').addEventListener('click', () => this.canvas.fit());
     $('#resume-all').addEventListener('click', () => this.canvas.resumeAll());
+    $('#close-sel').addEventListener('click', () => this.canvas.removeSelected());
     this.bindShots();
     this.bindGitFrame();
     AgentDock.init(this);
+    Usage.init();
+    // Agents view (agents.js). A failure there must not take the rest of the app down.
+    try { Agents.init(this); } catch (e) { console.error(e); toast(`The Agents view could not start: ${e.message}`, 8000); }
     // Bộ gõ của máy có thể vừa bật / tắt khi người dùng ở app khác: dò lại mỗi lần quay về.
     vnInput.probe();
     window.addEventListener('focus', () => vnInput.probe());
@@ -58,6 +62,7 @@ const app = {
     setInterval(() => this.pushAgents(), 3000);
 
     window.menorah.onCommand((cmd) => this.command(cmd));
+    window.menorah.onTheme?.((mode) => this.themeChanged(mode));
     window.menorah.onLimitAlert((msg) => toast(msg, 8000));
 
     const q = new URLSearchParams(location.search);
@@ -67,29 +72,33 @@ const app = {
     const start = this.projects.find((p) => p.id === st.lastId) || this.projects[0];
     if (start) await this.openProject(start.id);
     else this.showNoProject();
-    this.setView(q.get('view') || 'canvas');
+    this.setView(q.get('view') || (Agents.available ? 'agents' : 'canvas'));
   },
 
   // ─── Menu cấp 1 ────────────────────────────────────────────────────────
-  // 'agents' (menu ⌘3, bản cũ) = màn Git mở sẵn tab Agents ở cột trái.
+  // 'agents' = the Agents view (agents.js). A shell without agent records (the old Electron one)
+  // keeps the old meaning: the Git page with its Agents tab open in the left column.
   setView(view) {
-    const agents = view === 'agents';
+    const legacy = view === 'agents' && !Agents.available;
     // Bản cũ: Statistics và Settings (nhà cung cấp AI) là mục riêng trên rail — giờ là mục của AI Hub.
     if (view === 'stats' || view === 'settings') { AIHub.section = view === 'stats' ? 'stats' : 'providers'; view = 'hub'; }
-    if (!['canvas', 'git', 'hub', 'plugins'].includes(view)) view = agents ? 'git' : 'canvas';
+    if (legacy) view = 'git';
+    else if (!['agents', 'canvas', 'git', 'hub', 'plugins'].includes(view)) view = 'canvas';
     this.view = view;
     $$('.rail-btn').forEach((t) => t.classList.toggle('on', t.dataset.view === view));
-    for (const v of ['canvas', 'git', 'hub', 'plugins']) $(`#view-${v}`).hidden = v !== view;
+    for (const v of ['agents', 'canvas', 'git', 'hub', 'plugins']) $(`#view-${v}`).hidden = v !== view;
     if (view === 'hub') AIHub.show();
     if (view === 'plugins') Plugins.show();
     if (view === 'git' && !this.gitLoaded) {
       $('#git-frame').src = `${this.info.gitOrigin}/git.html?git=${encodeURIComponent(this.gitQuery)}`;
       this.gitLoaded = true;
     }
-    if (agents) { this.wantAgentsTab = true; this.postGit({ type: 'menorah:side', tab: 'agents' }); }
+    if (legacy) { this.wantAgentsTab = true; this.postGit({ type: 'menorah:side', tab: 'agents' }); }
     if (view === 'git') this.pushAgents();
     AgentDock.sync();
-    if (view === 'canvas') requestAnimationFrame(() => { for (const v of this.canvas.views.values()) v.fit?.(); });
+    Agents.sync();
+    // syncSize: a node that shows an agent record takes its PTY back from the Agents view's Terminal tab.
+    if (view === 'canvas') requestAnimationFrame(() => { for (const v of this.canvas.views.values()) { v.fit?.(); v.syncSize?.(); } });
   },
 
   // Badge: số phiên đang chạy trên từng canvas của project (dải tab) và tổng (icon Canvas).
@@ -99,7 +108,7 @@ const app = {
     const run = Object.values(this.stats).reduce((n, x) => n + x.running, 0);
     const el = $('#rail-running');
     el.hidden = !run; el.textContent = run;
-    el.parentElement.title = run ? `Canvas (⌘2) · ${run} session${run > 1 ? 's' : ''} running` : 'Canvas (⌘2)';
+    el.parentElement.title = run ? `Canvas (⌘3) · ${run} session${run > 1 ? 's' : ''} running` : 'Canvas (⌘3)';
     for (const t of $$('.ctab')) {
       const st = this.stats[t.dataset.id];
       const n = t.querySelector('.ctab-n');
@@ -154,46 +163,25 @@ const app = {
   // + in the tab strip: a new tab on a folder picked by hand, on a fresh clone, or on a repository
   // already listed in the Git tab. Agents opened in that tab run in its folder.
   async toggleCanvasMenu(btn) {
-    const m = $('#canvas-menu');
     $('#project-menu').hidden = true;
-    if (!m.hidden) { m.hidden = true; return; }
-    const repos = await window.menorah.repos();
-    // Inside the project folder: show the part after it; outside: shorten $HOME to ~.
-    const short = (p) => (p.startsWith(this.project.cwd + '/') ? p.slice(this.project.cwd.length + 1) : p.replace(this.info.home, '~'));
-    const item = (ic, label, sub, act) => h('button.menu-item', { title: sub || null, onclick: () => { m.hidden = true; act(); } },
-      icon(ic), h('span.grow', h('span', label), sub ? h('span.sub', short(sub)) : null));
-    const { filter, list } = this.repoPicker(m, repos, (r) => item('branch', r.name, r.path, () => this.addCanvas({ cwd: r.path, name: r.name })));
-    m.replaceChildren(...[
-      h('div.menu-hd', 'New tab'),
-      item('folder', 'Open Folder…', '', () => this.addCanvas({ pick: true })),
-      item('download', 'Clone from URL…', '', () => this.cloneRepo({ tab: true })),
-      repos.length && h('div.menu-sep'),
-      repos.length && h('div.menu-hd', 'Repositories'),
-      filter,
-      repos.length && list,
-    ].filter(Boolean));
-    this.placeMenu(m, btn);
-    filter?.focus();
-  },
-
-  // Danh sách repo của tab Project trong một menu; nhiều hơn 8 repo thì có ô lọc (Enter mở repo đầu tiên còn hiện).
-  repoPicker(m, repos, itemOf) {
-    const list = h('div.menu-list', ...repos.map((r) => {
-      const it = itemOf(r);
-      it.dataset.q = `${r.name} ${r.path}`.toLowerCase();
-      return it;
-    }));
-    const filter = repos.length <= 8 ? null : h('input.menu-filter', { type: 'text', placeholder: 'Filter repositories…', spellcheck: false,
-      oninput: (e) => { const q = e.target.value.trim().toLowerCase(); for (const it of list.children) it.hidden = !!q && !it.dataset.q.includes(q); },
-      onkeydown: (e) => { e.stopPropagation(); if (e.key === 'Escape') m.hidden = true; if (e.key === 'Enter') [...list.children].find((it) => !it.hidden)?.click(); } });
-    return { filter, list };
-  },
-
-  placeMenu(m, btn) {
-    const r = btn.getBoundingClientRect();
-    m.hidden = false;
-    m.style.top = `${r.bottom + 6}px`;
-    m.style.left = `${Math.max(8, Math.min(r.left, innerWidth - m.offsetWidth - 8))}px`;
+    const { cwd } = this.project, home = this.info.home;
+    const act = (r) => this.addCanvas({ cwd: r.path, name: r.name });
+    const inside = (r) => r.path === cwd || r.path.startsWith(`${cwd}/`);
+    const loading = [{ title: 'Repositories', rows: [], note: 'Loading repositories…' }];
+    const menu = openPicker($('#canvas-menu'), btn, {
+      label: 'New tab', placeholder: 'Open a repository in a new tab…', sections: loading,
+      actions: [
+        { icon: 'folder', label: 'Open Folder…', act: () => this.addCanvas({ pick: true }) },
+        { icon: 'download', label: 'Clone from URL…', act: () => this.cloneRepo({ tab: true }) },
+      ],
+    });
+    if (!menu) return;
+    const repos = await window.menorah.repos().catch(() => []);
+    menu.update([
+      { title: 'In this project', rows: repos.filter(inside).map((r) => ({ id: r.path, icon: 'branch', name: r.name, title: r.path, act: () => act(r),
+        hint: r.path === cwd ? 'project folder' : r.path.slice(cwd.length + 1).split('/').slice(0, -1).join('/') })) },
+      { title: 'Other repositories', rows: repoRows(repos.filter((r) => !inside(r)), home, act) },
+    ]);
   },
 
   async addCanvas(opts = {}) {
@@ -281,28 +269,20 @@ const app = {
     }
   },
 
-  // Đổi project, hoặc tạo board mới: chọn folder bằng tay, hay một repo trong tab Project chưa thành board.
+  // Switch project, or start one: from a folder picked by hand, or a repository of the Git tab that is not a project yet.
   async toggleProjectMenu(btn) {
-    const m = $('#project-menu');
     $('#canvas-menu').hidden = true;
-    if (!m.hidden) { m.hidden = true; return; }
-    const opened = new Set(this.projects.map((p) => p.cwd));
-    const repos = (await window.menorah.repos()).filter((r) => !opened.has(r.path));
-    const { filter, list } = this.repoPicker(m, repos, (r) => h('button.menu-item', { title: r.path, onclick: () => { m.hidden = true; this.addProject(r.path); } },
-      icon('branch'), h('span.grow', h('span', r.name), h('span.sub', r.path.replace(this.info.home, '~')))));
-    m.replaceChildren(...[
-      ...this.projects.map((p) => h(`button.menu-item${p.id === this.project?.id ? '.on' : ''}`, { onclick: async () => { m.hidden = true; await this.openProject(p.id); } },
-        h('span.grow', h('span', p.name), h('span.sub', { title: p.cwd }, p.cwd.replace(this.info.home, '~'))),
-        h('span.x', { title: 'Remove from list', onclick: (e) => { e.stopPropagation(); m.hidden = true; this.removeProject(p); } }, icon('close')))),
-      this.projects.length && h('div.menu-sep'),
-      h('button.menu-item', { onclick: () => { m.hidden = true; this.addProject(); } }, icon('plus'), h('span.grow', 'Open Folder…')),
-      repos.length && h('div.menu-sep'),
-      repos.length && h('div.menu-hd', 'From the Project tab'),
-      filter,
-      repos.length && list,
-    ].filter(Boolean));
-    this.placeMenu(m, btn);
-    filter?.focus();
+    const home = this.info.home, opened = new Set(this.projects.map((p) => p.cwd));
+    const projects = { title: 'Projects', rows: this.projects.map((p) => ({ id: p.id, icon: 'folder', name: p.name, hint: parentHint(p.cwd, home), title: p.cwd,
+      on: p.id === this.project?.id, act: () => this.openProject(p.id), remove: () => this.removeProject(p) })) };
+    const title = 'Open a repository as a project';
+    const menu = openPicker($('#project-menu'), btn, {
+      label: 'Switch project', placeholder: 'Search projects and repositories…', sections: [projects, { title, rows: [], note: 'Loading repositories…' }],
+      actions: [{ icon: 'plus', label: 'Open Folder…', act: () => this.addProject() }],
+    });
+    if (!menu) return;
+    const repos = await window.menorah.repos().catch(() => []);
+    menu.update([projects, { title, rows: repoRows(repos.filter((r) => !opened.has(r.path)), home, (r) => this.addProject(r.path)) }]);
   },
 
   // Chuột phải trên nền canvas: tạo agent/terminal/ghi chú, góc trên trái node nằm ngay điểm bấm.
@@ -315,8 +295,8 @@ const app = {
     const mk = (k, c) => h(`span.agent-mark.${k}`, c);
     m.replaceChildren(
       h('div.menu-hd', 'Add here'),
-      item(mk('claude', 'C'), 'Claude Code', '⌘T', 'claude'),
-      item(mk('codex', 'X'), 'Codex', '⇧⌘T', 'codex'),
+      item(mk('claude', 'C'), 'Claude Code', '', 'claude'),
+      item(mk('codex', 'X'), 'Codex', '', 'codex'),
       item(mk('shell', '$'), 'Terminal', '⌥⌘T', 'shell'),
       h('div.menu-sep'),
       item(icon('note'), 'Note', '', 'note'));
@@ -368,6 +348,11 @@ const app = {
     switch (cmd.type) {
       case 'new-node': return this.newNode(cmd.kind === 'note' ? 'note' : cmd.agent);
       case 'view': return this.setView(cmd.view);
+      // ⌘T / ⇧⌘T: the New-agent composer. A shell without agent records gets a canvas node, as before.
+      case 'new-agent': return Agents.available ? Agents.newAgent({ cli: cmd.cli }) : this.newNode(cmd.cli === 'codex' ? 'codex' : 'claude');
+      case 'focus-agent': return typeof cmd.id === 'string' ? Agents.focus(cmd.id) : undefined;
+      case 'toggle-side': return Agents.toggleSide();
+      case 'toggle-chat': return Agents.toggleChat();
       case 'fit': this.setView('canvas'); return this.canvas.fit();
       case 'add-project': return this.addProject();
       case 'git-reload': if (this.gitLoaded) $('#git-frame').contentWindow.location.reload(); return;
@@ -377,7 +362,34 @@ const app = {
     }
   },
 
-  // ─── Settings: Accounts · Terminal limits · Remote access · AI providers ─
+  // ─── Color mode ─────────────────────────────────────────────────────────
+  // 'auto' (follows the system) | 'light' | 'dark', saved by the shell, which switches
+  // prefers-color-scheme for every page and frame. Here it is only needed to show the choice:
+  // in Settings, and in the Git toolbar, which hears it by postMessage.
+  setTheme(mode) {
+    this.themeChanged(mode);
+    window.menorah.setTheme(mode);
+  },
+  themeChanged(mode) {
+    if (!['auto', 'light', 'dark'].includes(mode)) return;
+    this.info.theme = mode;
+    this.postGit({ type: 'menorah:theme', mode });
+    for (const r of document.querySelectorAll('input[name=theme]')) r.checked = r.value === mode;
+  },
+  appearancePane(body, close) {
+    const opt = (mode, label, note) => h('label.theme-opt',
+      h('input', { type: 'radio', name: 'theme', value: mode, checked: (this.info.theme || 'auto') === mode, onchange: () => this.setTheme(mode) }),
+      h('span', h('b', label), h('span.sub', note)));
+    body.append(
+      h('div.theme-opts', { role: 'radiogroup', 'aria-label': 'Color theme' },
+        opt('auto', 'System', 'Follows the setting of your computer, and changes with it.'),
+        opt('light', 'Light', 'Always light.'),
+        opt('dark', 'Dark', 'Always dark.')),
+      h('p.help', 'Applies to every window at once, Git, Review and the code editor included. Agent terminals are dark in both.'),
+      h('div.actions', h('button.primary', { onclick: () => close(true) }, 'Done')));
+  },
+
+  // ─── Settings: Accounts · Appearance · Terminal limits · Remote access · AI providers ─
   // One dialog with a tab per section. A pane renders into `body` and returns its cleanup.
   async openSettings(tab = 'accounts') {
     if (!$('#modal').hidden) return;
@@ -386,6 +398,7 @@ const app = {
       d.classList.add('settings');
       const panes = {
         accounts: ['Accounts', (b) => this.accountsPane(b, close)],
+        appearance: ['Appearance', (b) => this.appearancePane(b, close)],
         limits: ['Terminal limits', (b) => this.limitsPane(b, close)],
         remote: ['Remote access', (b) => this.remotePane(b, close)],
         ai: ['AI providers', (b) => this.aiPane(b, close)],
@@ -429,7 +442,7 @@ const app = {
 
     const list = () => {
       const helperBox = st.helper
-        ? h('p.help', `Tokens are stored by git's credential helper (${st.helper}), the same place git reads them from for fetch and push — in this app and in your terminals.`)
+        ? h('p.help', `Tokens are stored by git's credential helper (${st.helper}), the same place git reads them from. GitMenorah also uses the account for SSH remotes (git@host:…); in a terminal those still use your SSH key.`)
         : h('div.notice', h('b', 'Git has no credential helper'),
           h('span', 'Without one git cannot remember a token, so signing in would not last.'),
           st.suggestHelper ? h('button', { onclick: async () => {
@@ -443,7 +456,7 @@ const app = {
           try { st = await window.menorah.accountsOp({ op: 'remove', id: a.id }); toast(`Signed out of ${a.label} (${a.username}).`); list(); } catch (e) { fail(e); }
         } }, 'Sign out');
         return h('div.acct', h(`span.acct-mark.${a.service}`, SVC[a.service]?.mark || '··'),
-          h('div.grow', h('b', a.name || a.username), h('span.sub', `${a.name ? `${a.username} · ` : ''}${a.host} · clones over ${a.protocol.toUpperCase()}`)), rm);
+          h('div.grow', h('b', a.name || a.username), h('span.sub', `${a.name ? `${a.username} · ` : ''}${a.host} · used for every ${a.host} repository`)), rm);
       };
       body.replaceChildren(
         h('p', 'Sign in to GitHub, GitLab or Bitbucket to clone, fetch and push over HTTPS without typing passwords, and to pick repositories when cloning.'),
@@ -460,7 +473,7 @@ const app = {
       const email = h('input', { type: 'text', spellcheck: false, placeholder: 'you@example.com', dataset: { novn: '' } });
       const user = h('input', { type: 'text', spellcheck: false });
       const token = h('input', { type: 'password', spellcheck: false, autocomplete: 'off' });
-      const proto = h('select', h('option', { value: 'https' }, 'HTTPS'), h('option', { value: 'ssh' }, 'SSH (uses your SSH key)'));
+      const proto = h('select', h('option', { value: 'https' }, 'HTTPS'), h('option', { value: 'ssh' }, 'SSH'));
       const link = h('a', { target: '_blank' });
       const help = h('div.help');
       const f = (label, input, note) => h('label.field', h('span', label), input, note || null);
@@ -493,7 +506,7 @@ const app = {
       } }, 'Sign in');
       body.replaceChildren(
         h('p', 'The token is checked with the provider, then stored by git\'s credential helper.'),
-        f('Service', service), hostF, emailF, userF, tokenF, f('Clone over', proto),
+        f('Service', service), hostF, emailF, userF, tokenF, f('Clone URL', proto, h('div.help', 'The address written to the repository. In GitMenorah, fetch, pull and push use this account either way; your SSH key is only tried when the account has no access.')),
         err,
         h('div.actions', h('button', { onclick: list }, 'Back'), save));
       body.onkeydown = (e) => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); save.click(); } };
@@ -689,7 +702,7 @@ const app = {
       const sync = () => {
         const u = url.value.trim();
         if (!name.dataset.edited) name.value = nameOf(u);
-        // An account on the URL's host signs the clone in (HTTPS only; SSH uses your key).
+        // An account on the URL's host signs the clone in (HTTPS only; for an SSH URL the server picks the account).
         const host = hostOf(u);
         const mine = /^https:/i.test(u) ? st.accounts.filter((a) => a.host === host) : [];
         const keep = as.value;
@@ -762,12 +775,16 @@ const app = {
       const m = e.data || {};
       if (m.type === 'menorah:ready') {
         this.gitReady = true;
+        frame.classList.remove('full');
+        this.postGit({ type: 'menorah:theme', mode: this.info.theme || 'auto' });
         AgentDock.mode(false);   // trang vừa tải lại: chờ nó báo chế độ
         this.postGit({ type: 'menorah:vnkey', ...vnInput.config(), term: vnInput.config('term') });
         if (this.wantAgentsTab) this.postGit({ type: 'menorah:side', tab: 'agents' });
         AgentDock.post();
         this.pushAgents();
         if (this.pendingDiff) { this.postGit(this.pendingDiff); this.pendingDiff = null; }
+      } else if (m.type === 'menorah:full') {
+        frame.classList.toggle('full', m.on === true);
       } else if (m.type === 'menorah:open-node' && typeof m.nodeId === 'string') {
         this.goNode(String(m.projectId), m.nodeId, m.canvasId);
       } else if (m.type === 'menorah:chat-agent' && typeof m.nodeId === 'string') {
@@ -794,7 +811,7 @@ const app = {
       } else if (m.type === 'menorah:win-zoom') {
         window.menorah.winZoom();
       } else if (m.type === 'menorah:theme' && ['auto', 'light', 'dark'].includes(m.mode)) {
-        window.menorah.setTheme(m.mode);
+        this.setTheme(m.mode);
       } else if (m.type === 'menorah:vnkey-toggle') {
         vnInput.toggle();
       } else if (m.type === 'menorah:vnkey-foreign') {
@@ -836,6 +853,16 @@ const app = {
     if (this.gitReady) $('#git-frame').contentWindow.postMessage(msg, this.info.gitOrigin);
   },
 
+  // Point the Git view at one repository and worktree (the Agents view's Files tab).
+  openGit(repo, wt) {
+    if (!repo || !this.info?.gitOrigin) return;
+    this.gitReady = false;
+    $('#git-frame').classList.remove('full');
+    $('#git-frame').src = `${this.info.gitOrigin}/git.html?git=${encodeURIComponent(repo)}${wt ? `&wt=${encodeURIComponent(wt)}` : ''}`;
+    this.gitLoaded = true;
+    this.setView('git');
+  },
+
   // Mở diff WIP của một tệp (đường dẫn tuyệt đối) ở chế độ IDE của tab Project — từ khung tệp đã
   // sửa của Chat; nodeId: agent đã sửa nó, mở luôn ở khung Chat cạnh đó. path = null: tab Review
   // ở session của agent nodeId (mọi tệp nó đã sửa, kể cả ở repo nối bằng symlink) — không có nodeId
@@ -843,6 +870,8 @@ const app = {
   reviewFile(path, { follow = false, nodeId = null, cwd = '' } = {}) {
     const msg = path ? { type: 'menorah:open-diff', path, follow, nodeId, cwd } : { type: 'menorah:open-review', cwd, nodeId };
     if (follow) return this.postGit(msg);
+    // From the Chat column of the Agents view: the agent's own Review tab, at that file.
+    if (this.view === 'agents' && nodeId && Agents.get(nodeId)) return Agents.reveal(nodeId, path);
     this.setView('git');
     if (nodeId && AgentDock.a?.nodeId !== nodeId) AgentDock.open(nodeId, { focus: false });
     if (this.gitReady) this.postGit(msg); else this.pendingDiff = msg;

@@ -1,0 +1,35 @@
+[package]
+name = "menorah-git"
+version = "0.1.0"
+edition = "2021"
+description = "GitMenorah Git server: serves git.html and the /api/git/* routes (Rust port of tools/git-server.mjs)."
+publish = false
+
+# Crate đứng riêng cho tới khi app gom các crate vào một workspace.
+[workspace]
+
+[lib]
+name = "menorah_git"
+path = "src/lib.rs"
+
+[[bin]]
+name = "menorah-git-server"
+path = "src/bin/menorah-git-server.rs"
+
+[dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "process", "fs", "time", "sync", "io-util"] }
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
+bytes = "1"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+regex = "1"
+sha1 = "0.10"
+sha2 = "0.10"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+
+[dev-dependencies]
+tempfile = "3"

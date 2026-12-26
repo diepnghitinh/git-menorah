@@ -2,3 +2,9 @@ node_modules/
 build/
 dist/
 bin/
+
+# Rust build (tools/build-rust.sh)
+rust/target/
+rust/**/target/
+rust/desktop/gen/
+agentd/agentd
