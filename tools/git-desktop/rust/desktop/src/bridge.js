@@ -96,6 +96,7 @@
     shots: () => call('shots'),
     thumb: (p, max) => call('thumb', p, max),
     reveal: (p) => call('reveal', p),
+    openLink: (text, cwd) => call('open-link', text, cwd || ''),
 
     agents: () => call('agents'),
     agentUsage: () => call('agent-usage'),

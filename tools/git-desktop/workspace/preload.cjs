@@ -47,6 +47,7 @@ contextBridge.exposeInMainWorld('menorah', {
   shots: () => ipcRenderer.invoke('ws:shots'),
   thumb: (p, max) => ipcRenderer.invoke('ws:thumb', p, max),
   reveal: (p) => ipcRenderer.invoke('ws:reveal', p),
+  openLink: (text, cwd) => ipcRenderer.invoke('ws:open-link', text, cwd || ''),
 
   agents: () => ipcRenderer.invoke('ws:agents'),
   agentUsage: () => ipcRenderer.invoke('ws:agent-usage'),

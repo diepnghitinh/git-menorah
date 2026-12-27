@@ -2195,16 +2195,18 @@ const XTERM_DIR = [join(TOOLS, 'git-desktop', 'node_modules', '@xterm'), resolve
   .find((d) => existsSync(join(d, 'xterm', 'lib', 'xterm.js')));
 // Bộ gõ tiếng Việt của terminal nằm ở app/vnkey.js của GitMenorah (cùng chỗ với gói xterm).
 const VNKEY = [join(TOOLS, 'git-desktop', 'app', 'vnkey.js'), resolve(TOOLS, '..', '..', 'app', 'vnkey.js')].find(existsSync);
-const VENDOR_RE = /^\/vendor\/(xterm|addon-fit|addon-unicode11|addon-web-links|vnkey)\/((?:lib|css)\/[\w.-]+\.(js|css)|vnkey\.js)$/;
+const VENDOR_RE = /^\/vendor\/(xterm|addon-fit|addon-unicode11|addon-web-links|vnkey)\/((?:lib|css)\/[\w.-]+\.(js|css)|vnkey\.js|termlinks\.js)$/;
 // Monaco (trình soạn tệp của chế độ IDE): chỉ bản min/vs của gói monaco-editor, cùng chỗ với xterm.
 const MONACO_DIR = [join(TOOLS, 'git-desktop', 'node_modules', 'monaco-editor', 'min'), resolve(TOOLS, '..', '..', 'node_modules', 'monaco-editor', 'min')]
   .find((d) => existsSync(join(d, 'vs', 'loader.js')));
 const MONACO_RE = /^\/vendor\/monaco\/(vs(?:\/[\w-]+(?:\.[\w-]+)*)+\.(js|css|ttf))$/;
 const VENDOR_TYPES = { js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', ttf: 'font/ttf' };
 async function serveVendor(res, m) {
-  const file = m[1] === 'vnkey' ? m[2] === 'vnkey.js' && VNKEY : XTERM_DIR && join(XTERM_DIR, m[1], m[2]);
+  // vnkey/ = các tệp của app/ cạnh vnkey.js: bộ gõ và link trang cục bộ của terminal.
+  const file = m[1] === 'vnkey' ? VNKEY && (m[2] === 'vnkey.js' ? VNKEY : m[2] === 'termlinks.js' && join(dirname(VNKEY), 'termlinks.js'))
+    : XTERM_DIR && join(XTERM_DIR, m[1], m[2]);
   if (!file || !existsSync(file)) return json(res, 404, { error: 'xterm package not found.' });
-  res.writeHead(200, { 'content-type': VENDOR_TYPES[m[3]], 'cache-control': 'max-age=3600', 'x-content-type-options': 'nosniff' });
+  res.writeHead(200, { 'content-type': VENDOR_TYPES[m[3] || 'js'], 'cache-control': 'max-age=3600', 'x-content-type-options': 'nosniff' });
   return res.end(await readFile(file));
 }
 async function serveMonaco(res, m) {

@@ -8,6 +8,13 @@ Newest release first.
 ------------------
 
 New
+- Click a local web page in a terminal. A path to an .html file that a build
+  or an agent prints (/abs/report.html, ~/x.html, ./out/index.html,
+  out/index.html, file:///…, or quoted with spaces) is a link in the canvas
+  terminals, the Agents view's Terminal tab and the Git view's Terminal
+  tray. A page inside a repository or one of its worktrees opens in the
+  app's viewer window; any other page opens in the default browser. A
+  relative path is taken from the folder the terminal started in.
 - AI review in an agent's Review tab. The AI review button in the toolbar
   (or the key A) has Claude read the changes of the current scope and
   suggest design patterns and refactorings that make the code easier to

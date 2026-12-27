@@ -222,9 +222,14 @@ async fn file_route(ctx: &Ctx, p: &str) -> Option<R<Res>> {
         let file = ctx.tools_dir.join("ui").join(&m[1]);
         return Some(Ok(serve_file(Some(file), vendor_type(&m[2]), "no-store", "No such route.").await));
     }
-    if let Some(m) = re!(r"^/vendor/(xterm|addon-fit|addon-unicode11|addon-web-links|vnkey)/((?:lib|css)/[A-Za-z0-9_.-]+\.(js|css)|vnkey\.js)$").captures(p) {
+    if let Some(m) = re!(r"^/vendor/(xterm|addon-fit|addon-unicode11|addon-web-links|vnkey)/((?:lib|css)/[A-Za-z0-9_.-]+\.(js|css)|vnkey\.js|termlinks\.js)$").captures(p) {
+        // vnkey/ = các tệp của app/ (cùng chỗ với vnkey.js): bộ gõ và link trang cục bộ của terminal.
         let file = if &m[1] == "vnkey" {
-            if &m[2] == "vnkey.js" { ctx.vnkey.clone() } else { None }
+            match &m[2] {
+                "vnkey.js" => ctx.vnkey.clone(),
+                "termlinks.js" => ctx.vnkey.as_ref().and_then(|v| v.parent()).map(|d| d.join("termlinks.js")),
+                _ => None,
+            }
         } else {
             ctx.xterm_dir.as_ref().map(|d| d.join(&m[1]).join(&m[2]))
         };

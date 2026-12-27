@@ -10,6 +10,7 @@
 //!   GET  /api/git/review/list?repo         POST /api/git/review/summary       → review.rs
 //!   GET  /api/git/mergeable?repo&wt[&into]                                    → review.rs
 //!   POST /api/git/review-advise                                                → advise.rs
+//!   GET  /api/git/locate?path                                                  → repos.rs
 //!   POST /api/git/run với op agent-wt | archive-agent | restore-agent (agent.rs), discard-hunk (marks.rs),
 //!        ship + into (plan.rs)
 
@@ -19,10 +20,10 @@ use crate::util::{bstr, truthy, ApiError, R};
 use serde_json::{json, Map, Value};
 use std::sync::Arc;
 
-const GET_ROUTES: [&str; 20] = [
+const GET_ROUTES: [&str; 21] = [
     "repos", "detail", "history", "progress", "graph", "commit", "diff", "files", "file", "file-log", "groups", "overview", "accounts", "clone",
     // phần thêm
-    "settings", "changes", "review", "review/list", "mergeable", "version",
+    "settings", "changes", "review", "review/list", "mergeable", "version", "locate",
 ];
 const POST_ROUTES: [&str; 18] = [
     "run", "save", "identity", "suggest-message", "pick-repo", "extra", "abs-info", "abs-file", "groups/scan", "groups", "accounts", "clone", "pick",
@@ -144,6 +145,7 @@ pub(crate) async fn handle(ctx: &Arc<Ctx>, method: &str, target: &str, body: Opt
             "review" => crate::review::review_get(c, &qp).await,
             "review/list" => crate::review::review_list(c, &qp).await,
             "mergeable" => crate::review::mergeable(c, &qp).await,
+            "locate" => crate::repos::git_locate(c, &qp).await,
             "version" => {
                 // Trang Review hỏi trước: git cũ hơn 2.40 thì không có "merge thử".
                 let ok = crate::exec::git_at_least(c, 2, 40).await;

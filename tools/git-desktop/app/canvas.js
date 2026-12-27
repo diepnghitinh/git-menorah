@@ -820,6 +820,8 @@ class TerminalView extends NodeView {
     this.term.loadAddon(this.fitAddon);
     try { this.term.loadAddon(new Unicode11Addon.Unicode11Addon()); this.term.unicode.activeVersion = '11'; } catch {}
     try { this.term.loadAddon(new WebLinksAddon.WebLinksAddon((e, url) => window.open(url))); } catch {}
+    // Đường dẫn tới trang .html cục bộ (in ra bởi agent / lệnh build) cũng bấm được.
+    try { TermLinks.attach(this.term, { cwd: () => this.n.cwd, open: openTermLink }); } catch {}
     this.term.onData((d) => { if (!this.stopped) window.menorah.ptyWrite(n.id, d); });
     this.term.onResize(({ cols, rows }) => { if (!this.stopped) window.menorah.ptyResize(n.id, cols, rows); });
     // Gõ tiếng Việt (Telex / VNI) ngay trong xterm; nhường bộ gõ của máy nếu có.

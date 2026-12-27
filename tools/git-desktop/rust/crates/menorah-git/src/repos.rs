@@ -244,6 +244,48 @@ pub(crate) async fn git_target(ctx: &Ctx, body: &Value) -> R<Target> {
     Ok(Target { r, dir, wt, wts })
 }
 
+/// Thư mục gốc của repo và các worktree của nó (đường dẫn thật), kèm `wt` dùng trong request.
+async fn roots_of(ctx: &Ctx, r: &Repo) -> (String, Vec<(String, String)>) {
+    let wts = worktrees_of(ctx, &r.dir).await;
+    let main = wts.main.as_ref().map(|m| m.path.clone()).unwrap_or_else(|| r.real.clone());
+    let mut roots = vec![(main, String::new())];
+    roots.extend(wts.extra.into_iter().map(|w| (w.path, w.rel)));
+    (r.id.clone(), roots.into_iter().filter_map(|(p, wt)| realpath(&p).map(|p| (p, wt))).collect())
+}
+
+/// `GET /api/git/locate?path=<đường dẫn tuyệt đối>`: tệp nằm ở repo / worktree nào trong danh sách
+/// server tự đọc → `{ repo, wt, path }` (`wt` rỗng = cây chính, `path` tương đối, dấu `/`), để trang
+/// mở nó qua `/git-view/`. Ngoài mọi repo, trong `.git`, tệp bí mật hay không có thì trả `{}` — người
+/// gọi tự mở theo cách khác. Nhiều gốc cùng chứa (worktree nằm trong `.worktrees/` của cây chính):
+/// gốc dài nhất thắng.
+pub(crate) async fn git_locate(ctx: &Ctx, q: &Value) -> R<Value> {
+    let p = q.get("path").and_then(Value::as_str).unwrap_or("");
+    if !std::path::Path::new(p).is_absolute() || p.contains('\0') {
+        return Err(bad("Invalid path."));
+    }
+    let Some(real) = realpath(p).filter(|r| std::path::Path::new(r).is_file()) else { return Ok(json!({})) };
+    let repos = git_repos(ctx, false).await;
+    let mut futs = Vec::with_capacity(repos.len());
+    for r in repos.iter() {
+        futs.push(roots_of(ctx, r));
+    }
+    let mut best: Option<(usize, String, String, String)> = None;
+    for (id, roots) in join_all(futs).await {
+        for (root, wt) in roots {
+            let Some(rel) = crate::util::rel_inside(&real, &root) else { continue };
+            if best.as_ref().map_or(true, |b| root.len() > b.0) {
+                best = Some((root.len(), id.clone(), wt, rel));
+            }
+        }
+    }
+    let Some((_, repo, wt, rel)) = best else { return Ok(json!({})) };
+    let rel = rel.replace(crate::util::SEP, "/");
+    if rel.split('/').any(|s| s == ".git") || is_secret(&rel) {
+        return Ok(json!({}));
+    }
+    Ok(json!({ "repo": repo, "wt": wt, "path": rel }))
+}
+
 #[derive(Debug, Clone, Default)]
 pub(crate) struct StFile {
     pub xy: String,

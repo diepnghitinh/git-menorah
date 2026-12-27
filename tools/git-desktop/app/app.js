@@ -800,6 +800,8 @@ const app = {
         this.newNode(m.agent, m.cwd);
       } else if (m.type === 'menorah:reveal' && typeof m.path === 'string' && /^(\/|[A-Za-z]:[\\/])/.test(m.path)) {
         window.menorah.reveal(m.path);
+      } else if (m.type === 'menorah:open-link') {
+        openTermLink(m.text, typeof m.cwd === 'string' ? m.cwd : '');
       } else if (m.type === 'menorah:clone') {
         this.cloneRepo({});
       } else if (m.type === 'menorah:bar-h' && Number.isFinite(m.h) && m.h >= 30 && m.h <= 120) {

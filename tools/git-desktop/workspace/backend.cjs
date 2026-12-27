@@ -625,6 +625,26 @@ async function setup({ app, gitOrigin, api, settings }) {
     const n = path.normalize(p);
     if (fs.existsSync(n)) shell.showItemInFolder(n);
   });
+  // Link trang .html cục bộ bấm trong terminal. Bản Electron mở bằng trình duyệt của máy (cửa sổ
+  // xem /git-view chỉ có ở bản Tauri, server Node không có /api/git/locate).
+  handle('ws:open-link', async (e, raw, cwd) => {
+    if (typeof raw !== 'string' || !raw || raw.length > 4096 || raw.includes('\0')) throw new Error('Invalid link.');
+    let p = raw;
+    if (/^file:\/\//i.test(p)) {
+      try { p = require('node:url').fileURLToPath(p.replace(/^file:\/\/localhost\//i, 'file:///').replace(/[?#].*$/, '')); }
+      catch { throw new Error(`No such page: ${raw}`); }
+    } else if (p === '~' || p.startsWith('~/')) p = path.join(os.homedir(), p.slice(1));
+    else if (!path.isAbsolute(p)) {
+      if (typeof cwd !== 'string' || !path.isAbsolute(cwd)) throw new Error(`No such page: ${raw}`);
+      p = path.resolve(cwd, p);
+    }
+    let real;
+    try { real = fs.realpathSync(p); } catch { throw new Error(`No such page: ${raw}`); }
+    if (!/\.html?$/i.test(real) || !fs.statSync(real).isFile()) throw new Error(`No such page: ${raw}`);
+    const err = await shell.openPath(real);
+    if (err) throw new Error(err);
+    return { opened: 'browser' };
+  });
   // max: bề ngang tối đa (ô Ảnh vừa chụp 640, node ảnh trên canvas lớn hơn để zoom vẫn nét).
   handle('ws:thumb', async (e, p, max) => {
     if (!/\.(png|jpe?g|gif|webp)$/i.test(p || '')) return null;

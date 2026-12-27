@@ -1187,6 +1187,7 @@ const Agents = {
     try { this.termFit = new FitAddon.FitAddon(); t.loadAddon(this.termFit); } catch {}
     try { t.loadAddon(new Unicode11Addon.Unicode11Addon()); t.unicode.activeVersion = '11'; } catch {}
     try { t.loadAddon(new WebLinksAddon.WebLinksAddon((e, url) => window.open(url))); } catch {}
+    try { TermLinks.attach(t, { cwd: () => this.cur()?.cwd || '', open: openTermLink }); } catch {}
     t.onData((d) => { if (this.termLive && this.termId) window.menorah.ptyWrite?.(this.termId, d); });
     t.onResize(({ cols, rows }) => { if (this.termLive && this.termId) window.menorah.ptyResize?.(this.termId, cols, rows); });
     try { VnKey.attach(t, { el: this.termHost, config: () => vnInput.config('term'), onToggle: () => vnInput.toggle(), onForeign: () => vnInput.foreignSeen() }); } catch {}

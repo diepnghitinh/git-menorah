@@ -302,3 +302,32 @@ async fn config_file_and_repo_settings() {
     assert_eq!(s["effective"]["defaultBase"], json!("develop"));
     assert!(s["settings"].get("defaultBase").is_none());
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn locate_maps_a_local_file_to_its_repo_and_worktree() {
+    let f = fx(false).await;
+    write(&f.dir, "docs/page.html", "<h1>hi</h1>\n");
+    let fr = &f;
+    let loc = |p: String| async move { fr.get(&format!("/api/git/locate?path={}", enc(&p))).await };
+    assert_eq!(loc(format!("{}/docs/page.html", f.dir)).await, json!({ "repo": f.id, "wt": "", "path": "docs/page.html" }));
+
+    // Worktree trong .worktrees/ của cây chính: gốc dài nhất (worktree) thắng.
+    git(&f.dir, &["worktree", "add", "-q", "-b", "feat", ".worktrees/feat"]);
+    let wt = format!("{}/.worktrees/feat", f.dir);
+    write(&wt, "out/report.html", "<p>r</p>\n");
+    assert_eq!(loc(format!("{wt}/out/report.html")).await, json!({ "repo": f.id, "wt": ".worktrees/feat", "path": "out/report.html" }));
+    // Đường dẫn chưa chuẩn (`..`) vẫn ra đúng tệp.
+    assert_eq!(loc(format!("{wt}/out/../out/report.html")).await["path"], json!("out/report.html"));
+
+    // Ngoài mọi repo, không có, trong .git, tệp bí mật: {}.
+    std::fs::write(f.root.join("loose.html"), "x").unwrap();
+    assert_eq!(loc(f.root.join("loose.html").to_string_lossy().into_owned()).await, json!({}));
+    assert_eq!(loc(format!("{}/docs/missing.html", f.dir)).await, json!({}));
+    assert_eq!(loc(format!("{}/.git/HEAD", f.dir)).await, json!({}));
+    write(&f.dir, ".env.html", "SECRET=1\n");
+    assert_eq!(loc(format!("{}/.env.html", f.dir)).await, json!({}));
+    assert_eq!(loc(format!("{}/docs", f.dir)).await, json!({}));
+
+    let bad = f.get_err("/api/git/locate?path=docs%2Fpage.html").await;
+    assert_eq!((bad.status, bad.message.as_str()), (400, "Invalid path."));
+}

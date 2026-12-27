@@ -343,6 +343,8 @@ async fn dispatch(core: &CoreRef, win: &WebviewWindow, ch: &str, a: Vec<Value>) 
             let c = core.clone();
             tauri::async_runtime::spawn_blocking(move || files::recent_shots(&c)).await.map_err(|e| e.to_string())?
         }
+        // A local .html link clicked in a terminal: [text, folder the terminal started in].
+        "open-link" => crate::links::open(core, &a0(), &a1()).await?,
         "reveal" => {
             let p = a0();
             if Path::new(&p).is_absolute() && Path::new(&p).exists() {

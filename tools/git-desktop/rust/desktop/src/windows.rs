@@ -249,6 +249,11 @@ static VIEWERS: AtomicU64 = AtomicU64::new(0);
 
 /// A file of the repo shown as a web page (`/git-view/…`): a plain window, no bridge, fenced to
 /// the Git server's origin.
+/// A plain window for a page of the Git server's `/git-view/` (an .html file viewed as a web page).
+pub fn open_viewer(core: &CoreRef, url: tauri::Url) -> tauri::Result<WebviewWindow> {
+    create_viewer(core, url)
+}
+
 fn create_viewer(core: &CoreRef, url: tauri::Url) -> tauri::Result<WebviewWindow> {
     let n = VIEWERS.fetch_add(1, Ordering::SeqCst);
     let nav = core.clone();

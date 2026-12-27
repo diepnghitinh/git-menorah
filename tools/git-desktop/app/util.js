@@ -235,6 +235,13 @@ function timeAgo(ms) {
 // ipcRenderer.invoke errors carry an "Error invoking remote method '…': Error: " prefix — drop it.
 const errText = (e) => String(e?.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 
+// Bấm link trang .html cục bộ trong terminal (app/termlinks.js): tệp trong repo / worktree mở bằng
+// cửa sổ xem /git-view, tệp khác bằng trình duyệt của máy. Tương đối thì tính từ thư mục terminal mở ra.
+function openTermLink(text, cwd) {
+  if (typeof text !== 'string' || !text || text.length > 4096 || typeof cwd !== 'string') return;
+  Promise.resolve(window.menorah.openLink?.(text, cwd)).catch((e) => toast(errText(e)));
+}
+
 const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
 
 // ─── Plugin gõ tiếng Việt (app/vnkey.js) ────────────────────────────────────

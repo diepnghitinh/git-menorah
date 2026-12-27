@@ -2189,15 +2189,15 @@ function gtLib() {
     const css = document.createElement('link');
     css.rel = 'stylesheet'; css.href = '/vendor/xterm/css/xterm.css';
     document.head.append(css);
-    const files = ['xterm/lib/xterm.js', 'addon-fit/lib/addon-fit.js', 'addon-unicode11/lib/addon-unicode11.js', 'addon-web-links/lib/addon-web-links.js', 'vnkey/vnkey.js']
-      .filter((f) => !(f.startsWith('vnkey/') && window.VnKey));
+    const files = ['xterm/lib/xterm.js', 'addon-fit/lib/addon-fit.js', 'addon-unicode11/lib/addon-unicode11.js', 'addon-web-links/lib/addon-web-links.js', 'vnkey/vnkey.js', 'vnkey/termlinks.js']
+      .filter((f) => !(f === 'vnkey/vnkey.js' && window.VnKey) && !(f === 'vnkey/termlinks.js' && window.TermLinks));
     const next = (i) => {
       if (i === files.length) return ok();
       const sc = document.createElement('script');
       sc.src = '/vendor/' + files[i];
       sc.onload = () => next(i + 1);
-      // Thiếu bộ gõ tiếng Việt thì terminal vẫn chạy, chỉ không gõ dấu được.
-      sc.onerror = () => { if (files[i].startsWith('vnkey/')) return ok(); GT.lib = null; fail(new Error('This build has no xterm — rebuild GitMenorah (tools/build-git.sh).')); };
+      // Thiếu bộ gõ tiếng Việt / link trang cục bộ thì terminal vẫn chạy, chỉ thiếu tính năng đó.
+      sc.onerror = () => { if (files[i].startsWith('vnkey/')) return next(i + 1); GT.lib = null; fail(new Error('This build has no xterm — rebuild GitMenorah (tools/build-git.sh).')); };
       document.head.append(sc);
     };
     next(0);
@@ -2244,6 +2244,8 @@ async function gtAdd(id, cwd, pick = true) {
   t.term.loadAddon(t.fit);
   try { t.term.loadAddon(new Unicode11Addon.Unicode11Addon()); t.term.unicode.activeVersion = '11'; } catch {}
   try { t.term.loadAddon(new WebLinksAddon.WebLinksAddon((e, url) => window.open(url))); } catch {}
+  // Trang .html cục bộ: nhờ app mở (cửa sổ xem /git-view hoặc trình duyệt của máy).
+  if (window.TermLinks) TermLinks.attach(t.term, { cwd: () => t.cwd, open: (text, cwd) => mnPost({ type: 'menorah:open-link', text, cwd }) });
   t.term.onData((data) => { if (t.started) mnPost({ type: 'menorah:term-write', id, data }); });
   t.term.onResize(({ cols, rows }) => { if (t.started) mnPost({ type: 'menorah:term-resize', id, cols, rows }); });
   if (window.VnKey) VnKey.attach(t.term, { el: t.host, config: () => GT.vnTerm, onToggle: () => mnPost({ type: 'menorah:vnkey-toggle' }), onForeign: () => mnPost({ type: 'menorah:vnkey-foreign' }) });

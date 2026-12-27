@@ -13,6 +13,7 @@ mod cache_watch;
 mod core;
 mod files;
 mod ipc;
+mod links;
 #[cfg(target_os = "macos")]
 mod mac;
 mod menu;
